@@ -1,0 +1,11 @@
+
+openai
+python-dotenv
+pygame
+pyttsx3
+SpeechRecognition
+PyAudio
+opencv-python
+ultralytics
+Pillow
+numpy

@@ -1,0 +1,28 @@
+
+# Virtual environment
+.venv/
+venv/
+
+# API keys
+.env
+.env.*
+!.env.example
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# AI model weights
+*.pt
+
+# Generated files
+runs/
+*.log
+
+# IDE settings
+.vscode/
