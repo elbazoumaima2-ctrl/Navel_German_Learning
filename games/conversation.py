@@ -4,40 +4,24 @@ from ai.ai_engine import AIEngine
 
 class Conversation:
 
-    def __init__(self, navel):
+    def __init__(self, navel, session, physical=False):
 
         self.navel = navel
+        self.session = session
+        self.physical = physical
         self.ai = AIEngine()
 
-    def play(self):
+    def set_emotion(self, emotion):
 
-        self.navel.speak(
-            "Willkommen zum freien Gespräch!",
-            emotion="happy"
+        self.navel.set_emotion(emotion)
+
+    def listen(self):
+
+        return self.navel.get_input(
+            "Student (Stop zum Beenden): "
         )
 
-        print("A1 | A2 | B1 | B2 | C1")
-
-        level = input(
-            "Sprachniveau: "
-        ).strip().upper()
-
-        if level not in ["A1", "A2", "B1", "B2", "C1"]:
-            level = "B1"
-
-        print("\nEingabemodus:")
-        print("1. Tastatur")
-        print("2. Mikrofon")
-
-        mode = input("Auswahl: ").strip()
-
-        print("\nGesprächsthema:")
-        print("1. Alltag")
-        print("2. Universität")
-        print("3. Arbeit")
-        print("4. Reisen")
-        print("5. Freizeit")
-        print("6. Freies Thema")
+    def select_topic(self):
 
         topics = {
             "1": "Alltag",
@@ -47,15 +31,130 @@ class Conversation:
             "5": "Freizeit"
         }
 
-        choice = input("Thema: ").strip()
+        numbers = {
+            "eins": "1",
+            "zwei": "2",
+            "drei": "3",
+            "vier": "4",
+            "fünf": "5",
+            "sechs": "6"
+        }
 
-        if choice == "6":
+        print("\nGesprächsthema:")
+        print("1. Alltag")
+        print("2. Universität")
+        print("3. Arbeit")
+        print("4. Reisen")
+        print("5. Freizeit")
+        print("6. Freies Thema")
 
-            topic = input("Dein Thema: ").strip()
+        self.navel.speak(
+            "Worüber möchtest du sprechen?"
+        )
 
-        else:
+        if self.navel.get_input_mode() == "voice":
 
-            topic = topics.get(choice, "Alltag")
+            self.navel.speak(
+                "Eins für Alltag, "
+                "zwei für Universität, "
+                "drei für Arbeit, "
+                "vier für Reisen, "
+                "fünf für Freizeit, "
+                "sechs für ein freies Thema. "
+                "Du kannst auch den Namen "
+                "eines Themas sagen."
+            )
+
+        while True:
+
+            choice = self.listen().lower().strip(" .!?")
+
+            choice = numbers.get(choice, choice)
+
+            if choice in [
+                "stop", "stopp", "exit", "beenden"
+            ]:
+
+                return None
+
+            if choice in [
+                "6", "freies thema", "eigenes thema"
+            ]:
+
+                self.navel.speak(
+                    "Welches Thema interessiert dich?"
+                )
+
+                while True:
+
+                    topic = self.listen()
+
+                    if topic.lower().strip(" .!?") in [
+                        "stop", "stopp", "exit", "beenden"
+                    ]:
+
+                        return None
+
+                    if topic:
+
+                        return topic
+
+                    self.navel.speak(
+                        "Kannst du das bitte wiederholen?"
+                    )
+
+            if choice in topics:
+
+                return topics[choice]
+
+            for topic in topics.values():
+
+                if choice == topic.lower():
+
+                    return topic
+
+            self.navel.speak(
+                "Bitte wähle ein gültiges Thema."
+            )
+
+    def play(self):
+
+        if not self.session.is_logged_in():
+
+            self.navel.speak(
+                "Bitte melde dich zuerst an."
+            )
+
+            return
+
+        name = self.session.get_name()
+        level = self.session.get_level()
+
+        print("Eingabemodus:", self.navel.get_input_mode())
+
+        self.navel.speak(
+            f"Willkommen zum freien Gespräch, {name}! "
+            f"Dein aktuelles Deutschniveau ist {level}.",
+            emotion="happy"
+        )
+
+        topic = self.select_topic()
+
+        if topic is None:
+
+            self.navel.speak(
+                "Bis zum nächsten Mal!",
+                emotion="happy"
+            )
+
+            self.set_emotion("neutral")
+
+            return
+
+        self.navel.speak(
+            f"Sehr schön! Wir sprechen über {topic}. "
+            "Du kannst jederzeit Stopp sagen."
+        )
 
         history = [
             {
@@ -79,9 +178,27 @@ class Conversation:
                 - Akzeptiere alternative richtige Antworten.
                 - Vermeide wiederholte Fragen.
                 - Merke dir den Gesprächskontext.
+                - Frage nicht erneut nach dem Sprachniveau.
                 - Antworte ausschließlich auf Deutsch.
                 - Verwende maximal vier kurze Sätze.
                 - Kein Markdown.
+
+                Der Student kann mündlich antworten.
+
+                Berücksichtige mögliche Fehler der
+                automatischen Spracherkennung.
+
+                Wenn eine Aussage unverständlich ist,
+                bitte den Studenten freundlich,
+                seine Aussage zu wiederholen.
+
+                Korrigiere keine Zeichensetzung oder
+                Groß- und Kleinschreibung bei
+                mündlichen Antworten.
+
+                Gestalte das Gespräch natürlich,
+                interaktiv und motivierend.
+
                 """
             },
             {
@@ -92,8 +209,7 @@ class Conversation:
 
         while True:
 
-            if self.navel.face:
-                self.navel.face.set_emotion("thinking")
+            self.set_emotion("thinking")
 
             try:
 
@@ -108,6 +224,7 @@ class Conversation:
                 message = response.choices[0].message.content
 
                 if not message:
+
                     raise ValueError("Leere KI-Antwort.")
 
             except Exception as error:
@@ -115,8 +232,11 @@ class Conversation:
                 print("KI-Fehler:", error)
 
                 self.navel.speak(
-                    "Die KI ist momentan nicht verfügbar."
+                    "Die KI ist momentan nicht verfügbar.",
+                    emotion="sad"
                 )
+
+                self.set_emotion("neutral")
 
                 return
 
@@ -127,35 +247,31 @@ class Conversation:
 
             self.navel.speak(message)
 
-            if self.navel.face:
-                self.navel.face.set_emotion("listening")
+            self.set_emotion("listening")
 
-            if mode == "2":
+            answer = self.listen()
 
-                answer = self.navel.listen()
+            while not answer:
 
-            else:
+                self.navel.speak(
+                    "Kannst du das bitte wiederholen?"
+                )
 
-                answer = input(
-                    "Student (Stop zum Beenden): "
-                ).strip()
+                answer = self.listen()
 
-            if not answer:
+            command = answer.lower().strip(" .!?")
 
-                answer = input("Student: ").strip()
-
-            if not answer:
-                continue
-
-            if answer.strip().lower().rstrip(".!?") in [
+            if command in [
                 "stop", "stopp", "exit", "beenden"
             ]:
 
                 self.navel.speak(
-                    "Vielen Dank für das Gespräch. "
+                    f"Vielen Dank für das Gespräch, {name}! "
                     "Bis zum nächsten Mal!",
                     emotion="happy"
                 )
+
+                self.set_emotion("neutral")
 
                 return
 
@@ -163,14 +279,3 @@ class Conversation:
                 "role": "user",
                 "content": answer
             })
-
-
-if __name__ == "__main__":
-
-    from robot.simulator import NavelSimulator
-
-    navel = NavelSimulator()
-
-    game = Conversation(navel)
-
-    game.play()

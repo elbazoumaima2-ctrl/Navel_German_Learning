@@ -1,0 +1,9 @@
+
+openai
+python-dotenv
+SpeechRecognition
+PyAudio
+opencv-python
+ultralytics
+Pillow
+numpy

@@ -1,153 +1,59 @@
 
 from learning.engine import LearningEngine
+from learning.memory import StudentMemory
 from ai.ai_engine import AIEngine
 
 
 class LearningGame:
 
-    def __init__(self, navel):
+    def __init__(self, navel, session, physical=False):
 
         self.navel = navel
+        self.session = session
+        self.physical = physical
+
         self.ai = AIEngine()
-        self.engine = LearningEngine(ai=self.ai)
 
-    def register_student(self):
-
-        self.navel.speak(
-            "Wie möchtest du genannt werden?"
+        memory = StudentMemory(
+            self.session.profiles.db_path
         )
 
-        name = self.navel.listen()
-
-        if not name or not name.strip():
-            name = "Gast"
-
-        self.navel.speak(
-            "Bitte wähle dein Sprachniveau "
-            "zwischen A1 und C1."
+        self.engine = LearningEngine(
+            memory=memory,
+            ai=self.ai
         )
 
-        print("\nVerfügbare Niveaus: A1, A2, B1, B2, C1")
+    def listen(self):
 
-        while True:
-
-            level = input("Sprachniveau: ").strip().upper()
-
-            if level in ["A1", "A2", "B1", "B2", "C1"]:
-                break
-
-            print("Bitte gib ein gültiges Niveau ein.")
-
-        profile = self.engine.create_student(
-            name.strip(), level
+        return self.navel.get_input(
+            "Student (Stopp): "
         )
-
-        print("\n--- Dein Studentenprofil ---")
-        print("Name:", profile["name"])
-        print("Niveau:", profile["level"])
-        print("Profil-ID:", profile["student_id"])
-        print("Bitte speichere deine Profil-ID!")
-
-        self.navel.speak(
-            f"Dein Profil wurde erstellt, {name}. "
-            "Bitte speichere deine Profil-ID "
-            "für deinen nächsten Besuch.",
-            emotion="happy"
-        )
-
-        return profile
-
-    def login_student(self):
-
-        self.navel.speak(
-            "Bitte gib deine Profil-ID ein."
-        )
-
-        student_id = input(
-            "Profil-ID: "
-        ).strip().lower()
-
-        try:
-
-            profile = self.engine.load_student(
-                student_id
-            )
-
-        except ValueError:
-
-            self.navel.speak(
-                "Ich konnte dein Profil nicht finden."
-            )
-
-            return None
-
-        self.navel.speak(
-            f"Willkommen zurück, {profile['name']}! "
-            "Wir machen mit deinem gespeicherten "
-            "Sprachniveau weiter.",
-            emotion="happy"
-        )
-
-        progress = self.engine.get_progress(student_id)
-
-        print("\n--- Gespeichertes Profil ---")
-        print("Name:", profile["name"])
-        print("Niveau:", profile["level"])
-        print("Lernfortschritt:", progress)
-
-        return profile
-
-    def select_profile(self):
-
-        self.navel.speak(
-            "Hallo! Willkommen zum Deutschtraining!",
-            emotion="happy"
-        )
-
-        while True:
-
-            print("\n--- Willkommen bei Navel ---")
-            print("1. Neues Profil erstellen")
-            print("2. Bestehendes Profil öffnen")
-            print("3. Beenden")
-
-            choice = input("Auswahl: ").strip()
-
-            if choice == "1":
-
-                return self.register_student()
-
-            elif choice == "2":
-
-                profile = self.login_student()
-
-                if profile is not None:
-                    return profile
-
-            elif choice == "3":
-
-                return None
-
-            else:
-
-                print("Ungültige Auswahl.")
 
     def play(self):
 
-        profile = self.select_profile()
+        if not self.session.is_logged_in():
 
-        if profile is None:
+            self.navel.speak(
+                "Bitte melde dich zuerst an."
+            )
 
-            self.navel.speak("Bis zum nächsten Mal!")
             return
 
-        student_id = profile["student_id"]
+        student_id = self.session.get_student_id()
+
+        profile = self.engine.load_student(student_id)
+
         name = profile["name"]
+        level = profile["level"]
+
+        print("Eingabemodus:", self.navel.get_input_mode())
 
         self.navel.speak(
             f"Hallo {name}! "
+            f"Dein aktuelles Deutschniveau ist {level}. "
             "Wir machen fünf Deutschübungen. "
-            "Du kannst jederzeit Stopp sagen."
+            "Du kannst jederzeit Stopp sagen.",
+            emotion="happy"
         )
 
         correct_answers = 0
@@ -180,17 +86,18 @@ class LearningGame:
 
             self.navel.speak(question)
 
-            answer = self.navel.listen()
+            answer = self.listen()
 
-            if not answer or not answer.strip():
+            while not answer:
 
                 self.navel.speak(
-                    "Ich habe dich leider nicht verstanden."
+                    "Ich habe dich leider nicht verstanden. "
+                    "Kannst du deine Antwort bitte wiederholen?"
                 )
 
-                continue
+                answer = self.listen()
 
-            command = answer.strip().lower().rstrip(".!?")
+            command = answer.lower().strip(" .!?")
 
             if command in [
                 "stopp", "stop", "beenden", "ende"
@@ -201,6 +108,8 @@ class LearningGame:
                 )
 
                 break
+
+            self.navel.set_emotion("thinking")
 
             result = self.engine.process_answer(
                 student_id,
@@ -249,10 +158,9 @@ class LearningGame:
                     f"Niveau geändert: {level} -> {new_level}"
                 )
 
-                if (
-                    self.engine.selector.adaptive.LEVELS.index(new_level)
-                    > self.engine.selector.adaptive.LEVELS.index(level)
-                ):
+                levels = self.engine.selector.adaptive.LEVELS
+
+                if levels.index(new_level) > levels.index(level):
 
                     self.navel.speak(
                         "Sehr gut! Wir versuchen jetzt "
@@ -266,8 +174,6 @@ class LearningGame:
                         "Wir üben jetzt mit etwas "
                         "einfacheren Aufgaben."
                     )
-
-        # Session results
 
         progress = self.engine.get_progress(
             student_id
@@ -304,17 +210,9 @@ class LearningGame:
 
         self.navel.speak(
             "Dein Lernfortschritt wurde gespeichert. "
+            f"Dein aktuelles Niveau ist {self.engine.get_level()}. "
             "Bis zum nächsten Mal!",
             emotion="happy"
         )
 
-
-if __name__ == "__main__":
-
-    from robot.simulator import NavelSimulator
-
-    navel = NavelSimulator()
-
-    game = LearningGame(navel)
-
-    game.play()
+        self.navel.set_emotion("neutral")

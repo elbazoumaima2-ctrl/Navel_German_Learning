@@ -31,11 +31,9 @@ class AIEngine:
 
     def ask(self, message):
 
-        response = self.client.chat.completions.create(
+        if isinstance(message, str):
 
-            model=self.model,
-
-            messages=[
+            messages = [
                 {
                     "role": "system",
                     "content": (
@@ -50,12 +48,30 @@ class AIEngine:
                     "role": "user",
                     "content": message
                 }
-            ],
+            ]
 
+        elif isinstance(message, list):
+
+            messages = message
+
+        else:
+
+            raise TypeError(
+                "Message must be a string or a list."
+            )
+
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
             max_completion_tokens=2048
         )
 
-        return response.choices[0].message.content
+        content = response.choices[0].message.content
+
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Leere KI-Antwort.")
+
+        return content
 
     def evaluate_answer(
         self, question, expected, answer

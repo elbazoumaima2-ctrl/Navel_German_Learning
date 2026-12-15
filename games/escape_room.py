@@ -4,25 +4,51 @@ from ai.ai_engine import AIEngine
 
 class EscapeRoom:
 
-    def __init__(self, navel):
+    def __init__(self, navel, session, physical=False):
 
         self.navel = navel
+        self.session = session
+        self.physical = physical
         self.ai = AIEngine()
         self.history = []
 
+    def set_emotion(self, emotion):
+
+        self.navel.set_emotion(emotion)
+
+    def listen(self):
+
+        return self.navel.get_input(
+            "\nStudent (Tipp / Stop): "
+        )
+
     def play(self):
 
+        if not self.session.is_logged_in():
+
+            self.navel.speak(
+                "Bitte melde dich zuerst an."
+            )
+
+            return
+
+        name = self.session.get_name()
+        level = self.session.get_level()
+
         self.navel.speak(
-            "Willkommen im KI Escape Room!",
+            f"Willkommen im KI Escape Room, {name}! "
+            f"Ich passe die Rätsel an dein Niveau {level} an.",
             emotion="happy"
         )
 
-        print("A1 | A2 | B1 | B2 | C1")
+        print("Spieler:", name)
+        print("Sprachniveau:", level)
+        print("Eingabemodus:", self.navel.get_input_mode())
 
-        level = input("Sprachniveau: ").strip().upper()
-
-        if level not in ["A1", "A2", "B1", "B2", "C1"]:
-            level = "B1"
+        self.navel.speak(
+            "Wenn du Hilfe brauchst, sage Tipp. "
+            "Wenn du das Spiel verlassen möchtest, sage Stopp."
+        )
 
         self.history = [
             {
@@ -49,10 +75,18 @@ class EscapeRoom:
                 - Merke dir gesammelte Schlüssel und Hinweise.
                 - Passe die Schwierigkeit an den Spieler an.
                 - Verbinde alle Rätsel mit der Geschichte.
+                - Berücksichtige das gespeicherte Sprachniveau.
+                - Frage nicht erneut nach dem Sprachniveau.
 
                 Verwende verschiedene Aktivitäten:
                 Wortspiele, Grammatik, Dialoge,
                 Geheimnachrichten, Logik und Gedächtnis.
+
+                Der Spieler kann mündlich antworten.
+                Berücksichtige mögliche Fehler der
+                automatischen Spracherkennung.
+                Formuliere Rätsel so, dass sie auch
+                ohne Bildschirm verständlich sind.
 
                 Antworte ausschließlich auf Deutsch.
                 Verwende kurze, natürliche Sätze.
@@ -70,8 +104,7 @@ class EscapeRoom:
 
         while True:
 
-            if self.navel.face:
-                self.navel.face.set_emotion("thinking")
+            self.set_emotion("thinking")
 
             try:
 
@@ -91,7 +124,8 @@ class EscapeRoom:
                 print("KI-Fehler:", error)
 
                 self.navel.speak(
-                    "Die KI ist momentan nicht verfügbar."
+                    "Die KI ist momentan nicht verfügbar.",
+                    emotion="sad"
                 )
 
                 return
@@ -107,30 +141,35 @@ class EscapeRoom:
                 "SPIEL_ENDE", ""
             ).strip()
 
-            self.navel.speak(
-                spoken_message,
-                emotion="happy" if finished else "neutral"
-            )
+            if spoken_message:
+
+                self.navel.speak(
+                    spoken_message,
+                    emotion="happy" if finished else "neutral"
+                )
 
             if finished:
                 break
 
-            if self.navel.face:
-                self.navel.face.set_emotion("listening")
+            self.set_emotion("listening")
 
-            answer = input(
-                "\nStudent (Tipp / Stop): "
-            ).strip()
+            answer = self.listen()
 
             while not answer:
-                answer = input("Student: ").strip()
 
-            if answer.lower() in [
-                "stop", "exit", "beenden"
+                self.navel.speak(
+                    "Kannst du das bitte wiederholen?"
+                )
+
+                answer = self.listen()
+
+            if answer.lower().strip(" .!?") in [
+                "stop", "stopp", "exit", "beenden"
             ]:
 
                 self.navel.speak(
-                    "Bis zum nächsten Abenteuer!"
+                    f"Bis zum nächsten Abenteuer, {name}!",
+                    emotion="happy"
                 )
 
                 break
@@ -139,3 +178,5 @@ class EscapeRoom:
                 "role": "user",
                 "content": answer
             })
+
+        self.set_emotion("neutral")

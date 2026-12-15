@@ -7,14 +7,17 @@ from ai.question_service import AIQuestionService
 
 class DailyMission:
 
-    def __init__(self, navel):
+    def __init__(self, navel, session, physical=False):
 
         self.navel = navel
+        self.session = session
+        self.physical = physical
+
         self.ai = AIEngine()
         self.service = AIQuestionService()
 
         self.score = 0
-        self.level = "B1"
+        self.level = None
 
         self.topics = [
             "Universität",
@@ -34,14 +37,10 @@ class DailyMission:
             "Reisen"
         ]
 
-        # Fallback questions
-
         self.fallback_missions = [
             {
                 "topic": "Bäckerei",
-                "question": (
-                    "Bestelle zwei Brötchen."
-                ),
+                "question": "Bestelle zwei Brötchen.",
                 "answers": [
                     "Ich hätte gerne zwei Brötchen, bitte."
                 ],
@@ -49,9 +48,7 @@ class DailyMission:
             },
             {
                 "topic": "Universität",
-                "question": (
-                    "Bitte deinen Professor um Hilfe."
-                ),
+                "question": "Bitte deinen Professor um Hilfe.",
                 "answers": [
                     "Könnten Sie mir bitte helfen?"
                 ],
@@ -69,22 +66,15 @@ class DailyMission:
             }
         ]
 
-    def select_level(self):
+    def set_emotion(self, emotion):
 
-        levels = ["A1", "A2", "B1", "B2", "C1"]
+        self.navel.set_emotion(emotion)
 
-        self.navel.speak(
-            "Bitte wähle dein Sprachniveau."
+    def listen(self):
+
+        return self.navel.get_input(
+            "Student (Tipp / Stop): "
         )
-
-        print("A1 | A2 | B1 | B2 | C1")
-
-        level = input("Sprachniveau: ").strip().upper()
-
-        if level in levels:
-            self.level = level
-        else:
-            self.level = "B1"
 
     def generate_mission(self, topic):
 
@@ -124,25 +114,44 @@ class DailyMission:
 
         try:
 
-            return self.ai.evaluate_answer(
+            result = self.ai.evaluate_answer(
                 mission["question"],
                 mission["answers"][0],
                 answer
             )
 
+            if (
+                isinstance(result, dict)
+                and isinstance(result.get("correct"), bool)
+                and isinstance(result.get("feedback"), str)
+            ):
+
+                return result
+
         except Exception as error:
 
             print("Bewertungsfehler:", error)
 
-            return {
-                "correct": None,
-                "feedback": (
-                    "Deine Antwort konnte nicht "
-                    "bewertet werden."
-                )
-            }
+        return {
+            "correct": None,
+            "feedback": (
+                "Deine Antwort konnte nicht "
+                "bewertet werden."
+            )
+        }
 
     def play(self):
+
+        if not self.session.is_logged_in():
+
+            self.navel.speak(
+                "Bitte melde dich zuerst an."
+            )
+
+            return
+
+        name = self.session.get_name()
+        self.level = self.session.get_level()
 
         self.score = 0
         completed = 0
@@ -150,15 +159,17 @@ class DailyMission:
         fallback = self.fallback_missions.copy()
         random.shuffle(fallback)
 
+        print("Eingabemodus:", self.navel.get_input_mode())
+
         self.navel.speak(
-            "Willkommen bei Mission Alltag!",
+            f"Willkommen bei Mission Alltag, {name}! "
+            f"Dein aktuelles Deutschniveau ist {self.level}.",
             emotion="happy"
         )
 
-        self.select_level()
-
         self.navel.speak(
-            "Du bekommst fünf neue Alltagssituationen."
+            "Du bekommst fünf Alltagssituationen. "
+            "Du kannst jederzeit Tipp oder Stopp sagen."
         )
 
         selected_topics = random.sample(
@@ -169,8 +180,7 @@ class DailyMission:
             selected_topics, start=1
         ):
 
-            if self.navel.face:
-                self.navel.face.set_emotion("thinking")
+            self.set_emotion("thinking")
 
             mission = self.generate_mission(topic)
 
@@ -191,7 +201,12 @@ class DailyMission:
 
             print("\n" + "=" * 45)
             print(f"Mission {number}: {mission['topic']}")
+            print("Niveau:", self.level)
             print("=" * 45)
+
+            self.navel.speak(
+                f"Mission Nummer {number}."
+            )
 
             self.navel.speak(
                 mission["question"]
@@ -199,14 +214,16 @@ class DailyMission:
 
             while True:
 
-                if self.navel.face:
-                    self.navel.face.set_emotion("listening")
+                self.set_emotion("listening")
 
-                answer = input(
-                    "Student (Tipp / Stop): "
-                ).strip()
+                answer = self.listen()
 
-                if answer.lower() == "tipp":
+                command = answer.lower().strip(" .!?")
+
+                if command in [
+                    "tipp", "hilfe", "einen tipp",
+                    "tipp bitte", "hilfe bitte"
+                ]:
 
                     self.navel.speak(
                         mission["hint"]
@@ -214,18 +231,35 @@ class DailyMission:
 
                     continue
 
+                if command in [
+                    "wiederholen",
+                    "bitte wiederholen",
+                    "noch einmal"
+                ]:
+
+                    self.navel.speak(
+                        mission["question"]
+                    )
+
+                    continue
+
                 if not answer:
+
+                    self.navel.speak(
+                        "Kannst du das bitte wiederholen?"
+                    )
+
                     continue
 
                 break
 
-            if answer.lower() in [
-                "stop", "exit", "beenden"
+            if command in [
+                "stop", "stopp", "exit", "beenden"
             ]:
+
                 break
 
-            if self.navel.face:
-                self.navel.face.set_emotion("thinking")
+            self.set_emotion("thinking")
 
             result = self.evaluate(mission, answer)
 
@@ -253,13 +287,13 @@ class DailyMission:
             else:
 
                 self.navel.speak(
-                    "Deine Antwort konnte momentan "
-                    "nicht bewertet werden."
+                    result["feedback"]
                 )
 
             print(f"Punktestand: {self.score}")
 
         self.navel.speak(
+            f"Sehr gut, {name}! "
             f"Du hast {completed} Missionen erfolgreich "
             f"abgeschlossen und {self.score} Punkte gesammelt.",
             emotion="happy"
@@ -268,3 +302,5 @@ class DailyMission:
         self.navel.speak(
             "Vielen Dank fürs Mitspielen!"
         )
+
+        self.set_emotion("neutral")

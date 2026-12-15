@@ -7,53 +7,175 @@ from vision.object_detector import ObjectDetector
 
 class VisionGame:
 
-    def __init__(self, navel):
+    def __init__(self, navel, session, physical=False):
 
         self.navel = navel
+        self.session = session
+        self.physical = physical
+
         self.ai = AIEngine()
         self.detector = ObjectDetector()
 
-    def scan_objects(self):
+    def set_emotion(self, emotion):
+
+        self.navel.set_emotion(emotion)
+
+    def listen(self):
+
+        return self.navel.get_input(
+            "Student (Neu / Tipp / Stop): "
+        )
+
+    def wait_until_ready(self):
+
+        while True:
+
+            answer = self.listen()
+            command = answer.lower().strip(" .!?")
+
+            if command in [
+                "stop", "stopp", "exit", "beenden"
+            ]:
+
+                return False
+
+            if command in [
+                "bereit",
+                "ja",
+                "fertig",
+                "ich bin bereit",
+                "jetzt",
+                "los"
+            ]:
+
+                return True
+
+            self.navel.speak(
+                "Bitte sage Bereit oder Stopp."
+            )
+
+    def scan_objects_pc(self):
 
         camera = cv2.VideoCapture(0)
 
         if not camera.isOpened():
 
             camera.release()
+
+            self.navel.speak(
+                "Ich konnte die Webcam nicht öffnen."
+            )
+
             return []
 
         selected_objects = []
 
-        print("Zeige einen Gegenstand.")
-        print("SPACE = Bestätigen | Q = Beenden")
-
         try:
 
-            while True:
+            # Voice-controlled camera
 
-                success, frame = camera.read()
+            if self.navel.get_input_mode() == "voice":
 
-                if not success:
-                    break
+                for attempt in range(3):
 
-                objects, annotated_frame = (
-                    self.detector.detect(frame)
+                    self.navel.speak(
+                        "Zeige mir einen Gegenstand. "
+                        "Sage Bereit, wenn ich ihn ansehen soll."
+                    )
+
+                    if not self.wait_until_ready():
+
+                        return []
+
+                    self.set_emotion("thinking")
+
+                    # Read several frames to obtain
+                    # a recent camera image.
+
+                    success = False
+                    frame = None
+
+                    for _ in range(5):
+
+                        success, frame = camera.read()
+
+                    if not success or frame is None:
+
+                        self.navel.speak(
+                            "Ich konnte kein Bild aufnehmen."
+                        )
+
+                        continue
+
+                    objects, annotated_frame = (
+                        self.detector.detect(
+                            frame,
+                            annotate=True
+                        )
+                    )
+
+                    if objects:
+
+                        selected_objects = objects.copy()
+
+                        return selected_objects
+
+                    self.navel.speak(
+                        "Ich konnte keinen Gegenstand erkennen. "
+                        "Versuchen wir es noch einmal."
+                    )
+
+            # Keyboard-controlled camera
+
+            else:
+
+                self.navel.speak(
+                    "Zeige mir einen Gegenstand "
+                    "und drücke die Leertaste."
                 )
 
-                cv2.imshow(
-                    "Navel - Was siehst du?",
-                    annotated_frame
-                )
+                print("Zeige einen Gegenstand.")
+                print("SPACE = Bestätigen | Q = Beenden")
 
-                key = cv2.waitKey(1) & 0xFF
+                while True:
 
-                if key == ord("q"):
-                    break
+                    success, frame = camera.read()
 
-                if key == 32 and objects:
+                    if not success:
 
-                    selected_objects = objects.copy()
-                    break
+                        break
+
+                    objects, annotated_frame = (
+                        self.detector.detect(
+                            frame,
+                            annotate=True
+                        )
+                    )
+
+                    cv2.imshow(
+                        "Navel - Was siehst du?",
+                        annotated_frame
+                    )
+
+                    key = cv2.waitKey(1) & 0xFF
+
+                    if key == ord("q"):
+
+                        break
+
+                    if key == 32 and objects:
+
+                        selected_objects = objects.copy()
+
+                        break
+
+        except Exception as error:
+
+            print("Kamerafehler:", error)
+
+            self.navel.speak(
+                "Die Kamera ist momentan nicht verfügbar."
+            )
 
         finally:
 
@@ -62,28 +184,101 @@ class VisionGame:
 
         return selected_objects
 
+    def scan_objects_navel(self):
+
+        from robot.camera import NavelCamera
+
+        camera = NavelCamera()
+
+        for attempt in range(3):
+
+            self.navel.speak(
+                "Zeige mir einen Gegenstand. "
+                "Sage oder schreibe Bereit, "
+                "wenn ich ihn ansehen soll."
+            )
+
+            if not self.wait_until_ready():
+
+                return []
+
+            self.set_emotion("thinking")
+
+            try:
+
+                frame = camera.capture()
+
+                if frame is None:
+
+                    self.navel.speak(
+                        "Ich konnte kein Kamerabild aufnehmen."
+                    )
+
+                    continue
+
+                objects, _ = self.detector.detect(
+                    frame,
+                    annotate=False
+                )
+
+                if objects:
+
+                    return objects
+
+                self.navel.speak(
+                    "Ich konnte keinen Gegenstand erkennen. "
+                    "Versuchen wir es noch einmal."
+                )
+
+            except Exception as error:
+
+                print("Kamerafehler:", error)
+
+                self.navel.speak(
+                    "Die Kamera ist momentan nicht verfügbar."
+                )
+
+                return []
+
+        return []
+
+    def scan_objects(self):
+
+        if self.physical:
+
+            return self.scan_objects_navel()
+
+        return self.scan_objects_pc()
+
     def play(self):
 
+        if not self.session.is_logged_in():
+
+            self.navel.speak(
+                "Bitte melde dich zuerst an."
+            )
+
+            return
+
+        name = self.session.get_name()
+        level = self.session.get_level()
+
+        print("Eingabemodus:", self.navel.get_input_mode())
+
         self.navel.speak(
-            "Willkommen bei Was siehst du!",
+            f"Willkommen bei Was siehst du, {name}! "
+            f"Dein aktuelles Deutschniveau ist {level}.",
             emotion="happy"
         )
 
-        print("A1 | A2 | B1 | B2 | C1")
-
-        level = input(
-            "Sprachniveau: "
-        ).strip().upper()
-
-        if level not in ["A1", "A2", "B1", "B2", "C1"]:
-            level = "B1"
+        self.navel.speak(
+            "Du kannst jederzeit Tipp sagen, "
+            "wenn du Hilfe brauchst. "
+            "Sage Neu für einen neuen Gegenstand "
+            "oder Stopp, um das Spiel zu beenden."
+        )
 
         while True:
-
-            self.navel.speak(
-                "Zeige mir einen Gegenstand und "
-                "drücke die Leertaste."
-            )
 
             objects = self.scan_objects()
 
@@ -93,9 +288,17 @@ class VisionGame:
                     "Das Kameraspiel wurde beendet."
                 )
 
+                self.set_emotion("neutral")
+
                 return
 
             print("Erkannte Objekte:", objects)
+
+            self.navel.speak(
+                "Ich habe folgende Gegenstände erkannt: "
+                + ", ".join(objects),
+                emotion="happy"
+            )
 
             history = [
                 {
@@ -125,8 +328,18 @@ class VisionGame:
                     Akzeptiere alternative richtige Antworten.
                     Erkläre Fehler kurz.
                     Vermeide Wiederholungen.
+                    Gib Hinweise bei Bedarf.
                     Verwende nur erkannte Gegenstände
                     als Grundlage der Übungen.
+                    Passe die Übungen an das Niveau an.
+                    Frage nicht erneut nach dem Niveau.
+
+                    Der Student kann mündlich antworten.
+                    Berücksichtige mögliche Fehler der
+                    automatischen Spracherkennung.
+
+                    Formuliere Aufgaben so, dass sie
+                    mündlich beantwortet werden können.
 
                     Antworte auf Deutsch.
                     Verwende kurze Sätze.
@@ -141,8 +354,7 @@ class VisionGame:
 
             while True:
 
-                if self.navel.face:
-                    self.navel.face.set_emotion("thinking")
+                self.set_emotion("thinking")
 
                 try:
 
@@ -159,6 +371,7 @@ class VisionGame:
                     )
 
                     if not message:
+
                         raise ValueError("Leere KI-Antwort.")
 
                 except Exception as error:
@@ -169,6 +382,8 @@ class VisionGame:
                         "Die KI ist momentan nicht verfügbar."
                     )
 
+                    self.set_emotion("neutral")
+
                     return
 
                 history.append({
@@ -178,43 +393,60 @@ class VisionGame:
 
                 self.navel.speak(message)
 
-                if self.navel.face:
-                    self.navel.face.set_emotion("listening")
+                self.set_emotion("listening")
 
-                answer = input(
-                    "Student (Neu / Tipp / Stop): "
-                ).strip()
+                answer = self.listen()
 
                 while not answer:
 
-                    answer = input("Student: ").strip()
+                    self.navel.speak(
+                        "Kannst du das bitte wiederholen?"
+                    )
 
-                if answer.lower() in [
-                    "stop", "exit", "beenden"
+                    answer = self.listen()
+
+                command = answer.lower().strip(" .!?")
+
+                if command in [
+                    "stop", "stopp", "exit", "beenden"
                 ]:
 
                     self.navel.speak(
-                        "Vielen Dank fürs Mitspielen!",
+                        f"Vielen Dank fürs Mitspielen, {name}!",
                         emotion="happy"
                     )
 
+                    self.set_emotion("neutral")
+
                     return
 
-                if answer.lower() == "neu":
+                if command in [
+                    "neu",
+                    "neuer gegenstand",
+                    "neues objekt",
+                    "anderer gegenstand"
+                ]:
+
+                    self.navel.speak(
+                        "Natürlich! Zeige mir etwas Neues."
+                    )
+
                     break
+
+                if command in [
+                    "tipp",
+                    "hilfe",
+                    "tipp bitte",
+                    "hilfe bitte"
+                ]:
+
+                    answer = (
+                        "Gib mir bitte einen kurzen Hinweis "
+                        "zur aktuellen Aufgabe, ohne die "
+                        "Lösung direkt zu verraten."
+                    )
 
                 history.append({
                     "role": "user",
                     "content": answer
                 })
-
-
-if __name__ == "__main__":
-
-    from robot.simulator import NavelSimulator
-
-    navel = NavelSimulator()
-
-    game = VisionGame(navel)
-
-    game.play()

@@ -1,9 +1,10 @@
 
 import cv2
+import numpy as np
 
+from pathlib import Path
 from ultralytics import YOLO
 from PIL import Image, ImageDraw, ImageFont
-import numpy as np
 
 from vision.object_translator import ObjectTranslator
 
@@ -14,13 +15,33 @@ class ObjectDetector:
 
         self.model = YOLO("yolo11n.pt")
         self.translator = ObjectTranslator()
+        self.font = self.load_font()
 
-        self.font = ImageFont.truetype(
+    def load_font(self):
+
+        font_paths = [
             "C:/Windows/Fonts/arial.ttf",
-            22
-        )
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"
+        ]
 
-    def detect(self, frame):
+        for font_path in font_paths:
+
+            if Path(font_path).is_file():
+
+                try:
+
+                    return ImageFont.truetype(
+                        font_path, 22
+                    )
+
+                except OSError:
+
+                    continue
+
+        return ImageFont.load_default()
+
+    def detect(self, frame, annotate=True):
 
         results = self.model(
             frame,
@@ -30,11 +51,13 @@ class ObjectDetector:
 
         objects = []
 
-        image = Image.fromarray(
-            cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        )
+        if annotate:
 
-        draw = ImageDraw.Draw(image)
+            image = Image.fromarray(
+                cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            )
+
+            draw = ImageDraw.Draw(image)
 
         for result in results:
 
@@ -52,19 +75,19 @@ class ObjectDetector:
 
                     objects.append(german_name)
 
+                if not annotate:
+
+                    continue
+
                 x1, y1, x2, y2 = map(
                     int, box.xyxy[0].tolist()
                 )
-
-                # Draw object bounding box
 
                 draw.rectangle(
                     (x1, y1, x2, y2),
                     outline=(100, 230, 210),
                     width=3
                 )
-
-                # Display German label
 
                 text = german_name
 
@@ -88,10 +111,16 @@ class ObjectDetector:
                     fill=(0, 0, 0)
                 )
 
-        annotated_frame = cv2.cvtColor(
-            np.array(image),
-            cv2.COLOR_RGB2BGR
-        )
+        if annotate:
+
+            annotated_frame = cv2.cvtColor(
+                np.array(image),
+                cv2.COLOR_RGB2BGR
+            )
+
+        else:
+
+            annotated_frame = frame
 
         return objects, annotated_frame
 

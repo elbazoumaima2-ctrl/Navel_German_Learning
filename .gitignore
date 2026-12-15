@@ -26,3 +26,6 @@ runs/
 
 # IDE settings
 .vscode/
+
+
+.venv-navel/
