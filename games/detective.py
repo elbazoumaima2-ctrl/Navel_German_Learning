@@ -1,4 +1,4 @@
-
+from ai.intent_recognition import IntentRecognition
 from ai.ai_engine import AIEngine
 
 
@@ -19,8 +19,51 @@ class DetectiveGame:
     def listen(self):
 
         return self.navel.get_input(
-            "Detektiv (Tipp / Stopp): "
+            "Detektiv (Antwort / Tipp / Wiederholen / Hinweise / Stopp): "
         )
+
+    def recognize_intent(self, answer):
+
+        intent = IntentRecognition.recognize(
+            answer,
+            allowed=["stop", "hint", "repeat"]
+        )
+
+        if intent != "answer":
+
+            return intent
+
+        normalized = IntentRecognition.normalize(answer)
+
+        summary_commands = [
+            "hinweise",
+            "alle hinweise",
+            "zusammenfassung",
+            "fasse alle hinweise zusammen",
+            "kannst du alle hinweise zusammenfassen",
+            "kannst du die hinweise zusammenfassen",
+            "welche hinweise haben wir",
+            "was wissen wir bisher",
+            "ich möchte alle hinweise hören",
+            "was haben wir bisher herausgefunden"
+        ]
+
+        stop_commands = [
+            "zurück",
+            "ich möchte den fall beenden",
+            "ich möchte die ermittlung beenden",
+            "lass uns die ermittlung beenden"
+        ]
+
+        if normalized in summary_commands:
+
+            return "summary"
+
+        if normalized in stop_commands:
+
+            return "stop"
+
+        return "answer"
 
     def play(self):
 
@@ -35,8 +78,6 @@ class DetectiveGame:
         name = self.session.get_name()
         level = self.session.get_level()
 
-        self.history = []
-
         print("Spieler:", name)
         print("Sprachniveau:", level)
         print("Eingabemodus:", self.navel.get_input_mode())
@@ -50,103 +91,131 @@ class DetectiveGame:
         self.navel.speak(
             "Du kannst Verdächtige befragen, "
             "Hinweise sammeln und den Täter finden. "
-            "Sage Tipp, wenn du Hilfe brauchst. "
-            "Sage Stopp, wenn du das Spiel beenden möchtest."
+            "Du kannst ganz natürlich mit mir sprechen. "
+            "Bitte mich um einen Tipp, "
+            "lass mich eine Aussage wiederholen "
+            "oder alle Hinweise zusammenfassen. "
+            "Du kannst das Spiel jederzeit beenden."
         )
 
         system_prompt = f"""
-Du bist Navel, ein interaktiver Deutschlernroboter.
+        Du bist Navel, ein interaktiver Deutschlernroboter.
 
-Du leitest ein spannendes Detektivspiel.
+        Du leitest ein spannendes Detektivspiel.
 
-Name des Spielers: {name}
-Deutschniveau: {level}
+        Name des Spielers: {name}
+        Deutschniveau: {level}
 
-SPIELREGELN:
+        SPIELREGELN:
 
-1. Erfinde einen harmlosen, spannenden Kriminalfall.
-2. Verwende drei unterschiedliche Verdächtige.
-3. Bestimme von Anfang an einen eindeutigen Täter,
-   ein Motiv und eine konsistente Lösung.
-4. Ändere die Lösung während des Spiels nicht.
-5. Beschreibe zuerst den Fall und die Verdächtigen.
-6. Der Spieler darf die Verdächtigen befragen.
-7. Spiele die Rolle der befragten Person.
-8. Gib Hinweise schrittweise.
-9. Verrate die Lösung nicht vorzeitig.
-10. Der Spieler muss seine Vermutung begründen.
-11. Korrigiere wichtige sprachliche Fehler freundlich.
-12. Passe Wortschatz und Grammatik an {level} an.
-13. Stelle immer nur eine Frage gleichzeitig.
-14. Verwende kurze, natürliche deutsche Sätze.
-15. Verwende keine Markdown-Formatierung.
-16. Gib bei Bedarf einen hilfreichen Tipp.
-17. Wenn der Spieler den Fall richtig löst,
-    gratuliere ihm und erkläre die Lösung.
-18. Beende das Spiel bei einer richtigen Lösung
-    mit dem Marker SPIEL_ENDE.
+        1. Erfinde einen harmlosen, spannenden Kriminalfall.
+        2. Verwende drei unterschiedliche Verdächtige.
+        3. Bestimme von Anfang an einen eindeutigen Täter,
+           ein Motiv und eine konsistente Lösung.
+        4. Ändere die Lösung während des Spiels nicht.
+        5. Beschreibe zuerst den Fall und die Verdächtigen.
+        6. Der Spieler darf die Verdächtigen befragen.
+        7. Spiele die Rolle der befragten Person.
+        8. Gib Hinweise schrittweise.
+        9. Verrate die Lösung nicht vorzeitig.
+        10. Der Spieler muss seine Vermutung begründen.
+        11. Korrigiere wichtige sprachliche Fehler freundlich.
+        12. Passe Wortschatz und Grammatik an {level} an.
+        13. Stelle immer nur eine Frage gleichzeitig.
+        14. Verwende kurze, natürliche deutsche Sätze.
+        15. Verwende keine Markdown-Formatierung.
+        16. Gib bei Bedarf einen hilfreichen Tipp.
+        17. Wenn der Spieler den Fall richtig löst,
+            gratuliere ihm und erkläre die Lösung.
+        18. Beende das Spiel bei einer richtigen Lösung
+            mit dem Marker SPIEL_ENDE.
 
-SPRACHINTERAKTION:
+        SPRACHINTERAKTION:
 
-- Der Spieler kann mündlich antworten.
-- Berücksichtige mögliche Fehler der Spracherkennung.
-- Verwende kurze und leicht verständliche Namen.
-- Sage deutlich, welcher Verdächtige gerade spricht.
-- Wiederhole wichtige Hinweise auf Anfrage.
-- Formuliere alle Aufgaben so, dass sie auch
-  ohne Bildschirm verständlich sind.
-- Korrigiere bei mündlichen Antworten keine
-  Zeichensetzung oder Groß- und Kleinschreibung.
-- Bitte bei unverständlichen Aussagen
-  freundlich um eine Wiederholung.
+        - Der Spieler kann mündlich antworten.
+        - Berücksichtige mögliche Fehler der Spracherkennung.
+        - Verwende kurze und leicht verständliche Namen.
+        - Sage deutlich, welcher Verdächtige gerade spricht.
+        - Formuliere alle Aufgaben so, dass sie auch
+          ohne Bildschirm verständlich sind.
+        - Korrigiere bei mündlichen Antworten keine
+          Zeichensetzung oder Groß- und Kleinschreibung.
+        - Bitte bei unverständlichen Aussagen
+          freundlich um eine Wiederholung.
 
-Vermeide Gewalt und ungeeignete Inhalte.
-Sprich ausschließlich Deutsch.
-"""
+        REGELN FÜR SPIELBEFEHLE:
 
-        self.history.append({
-            "role": "system",
-            "content": system_prompt
-        })
+        - Gib bei einem Tipp nur einen hilfreichen Hinweis.
+        - Verrate nicht die richtige Lösung.
+        - Fasse auf Anfrage alle bisher entdeckten
+          Hinweise zusammen.
+        - Erfinde bei einer Zusammenfassung
+          keine neuen Hinweise.
+        - Verändere den bisherigen Spielstand nicht.
+        - Bewerte Spielbefehle nicht als falsche Antworten.
+        - Bleibe beim aktuellen Detektivfall.
+        - Beginne keinen neuen Fall während des Spiels.
 
-        self.history.append({
-            "role": "user",
-            "content": "Starte einen neuen Detektivfall."
-        })
+        Vermeide Gewalt und ungeeignete Inhalte.
+        Sprich ausschließlich Deutsch.
+        """
 
-        for turn in range(25):
+        self.history = [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": "Starte einen neuen Detektivfall."
+            }
+        ]
 
-            try:
+        try:
+
+            for turn in range(25):
 
                 self.set_emotion("thinking")
 
-                response = self.ai.ask(self.history)
+                try:
 
-                if (
-                    not isinstance(response, str)
-                    or not response.strip()
-                ):
-
-                    self.navel.speak(
-                        "Der Fall konnte nicht geladen werden."
+                    response = self.ai.ask(
+                        self.history
                     )
 
-                    break
+                    if (
+                        not isinstance(response, str)
+                        or not response.strip()
+                    ):
+
+                        raise ValueError(
+                            "Leere KI-Antwort."
+                        )
+
+                except Exception as error:
+
+                    print("Detektivspiel KI-Fehler:", error)
+
+                    self.navel.speak(
+                        "Der Fall konnte leider "
+                        "nicht fortgesetzt werden.",
+                        emotion="sad"
+                    )
+
+                    return
 
                 self.history.append({
                     "role": "assistant",
                     "content": response
                 })
 
-                finished = "SPIEL_ENDE" in response
+                finished = (
+                    "SPIEL_ENDE" in response
+                )
 
                 clean_response = response.replace(
                     "SPIEL_ENDE", ""
                 ).strip()
-
-                self.set_emotion(
-                    "happy" if finished else "neutral"
-                )
 
                 if clean_response:
 
@@ -163,7 +232,9 @@ Sprich ausschließlich Deutsch.
                         emotion="happy"
                     )
 
-                    break
+                    return
+
+                empty_attempts = 0
 
                 while True:
 
@@ -171,86 +242,86 @@ Sprich ausschließlich Deutsch.
 
                     answer = self.listen()
 
-                    if answer:
-
-                        break
-
-                    self.navel.speak(
-                        "Kannst du das bitte wiederholen?"
+                    intent = self.recognize_intent(
+                        answer
                     )
 
-                command = answer.lower().strip(" .!?")
+                    print("Erkannte Absicht:", intent)
 
-                if command in [
-                    "stopp",
-                    "stop",
-                    "beenden",
-                    "exit",
-                    "zurück"
-                ]:
+                    if intent == "empty":
 
-                    self.navel.speak(
-                        "Wir beenden den Fall. "
-                        "Bis zum nächsten Mal!"
-                    )
+                        empty_attempts += 1
+
+                        if empty_attempts >= 3:
+
+                            self.navel.speak(
+                                "Ich konnte dich leider "
+                                "nicht verstehen. "
+                                "Wir kehren zum Hauptmenü zurück."
+                            )
+
+                            return
+
+                        self.navel.speak(
+                            "Kannst du das bitte wiederholen?"
+                        )
+
+                        continue
+
+                    empty_attempts = 0
+
+                    if intent == "stop":
+
+                        self.navel.speak(
+                            f"Wir beenden den Fall, {name}. "
+                            "Bis zum nächsten Abenteuer!",
+                            emotion="happy"
+                        )
+
+                        return
+
+                    if intent == "repeat":
+
+                        self.navel.speak(
+                            clean_response
+                        )
+
+                        continue
+
+                    if intent == "hint":
+
+                        user_message = (
+                            "Gib mir einen hilfreichen Hinweis "
+                            "zum aktuellen Fall, ohne die "
+                            "Lösung zu verraten."
+                        )
+
+                    elif intent == "summary":
+
+                        user_message = (
+                            "Fasse alle bisher entdeckten "
+                            "Hinweise kurz zusammen. "
+                            "Erfinde keine neuen Hinweise "
+                            "und verrate nicht die Lösung."
+                        )
+
+                    else:
+
+                        user_message = answer
+
+                    self.history.append({
+                        "role": "user",
+                        "content": user_message
+                    })
 
                     break
 
-                if command in [
-                    "tipp",
-                    "hilfe",
-                    "tipp bitte",
-                    "hilfe bitte",
-                    "einen tipp"
-                ]:
-
-                    answer = (
-                        "Gib mir einen hilfreichen Hinweis, "
-                        "ohne die Lösung zu verraten."
-                    )
-
-                elif command in [
-                    "wiederholen",
-                    "noch einmal",
-                    "bitte wiederholen"
-                ]:
-
-                    answer = (
-                        "Wiederhole bitte deine letzte Aussage."
-                    )
-
-                elif command in [
-                    "hinweise",
-                    "alle hinweise",
-                    "zusammenfassung"
-                ]:
-
-                    answer = (
-                        "Fasse alle bisher entdeckten Hinweise "
-                        "kurz zusammen, ohne neue Hinweise "
-                        "oder die Lösung zu verraten."
-                    )
-
-                self.history.append({
-                    "role": "user",
-                    "content": answer
-                })
-
-            except Exception as error:
-
-                print("Detektivspiel Fehler:", error)
-
-                self.navel.speak(
-                    "Ein technischer Fehler ist aufgetreten."
-                )
-
-                break
-
-        else:
-
             self.navel.speak(
-                "Unsere Ermittlungszeit ist vorbei. "
-                "Wir können später einen neuen Fall lösen."
+                "Unsere Ermittlungszeit ist leider vorbei. "
+                "Vielen Dank fürs Mitspielen. "
+                "Beim nächsten Mal lösen wir einen neuen Fall!"
             )
 
-        self.set_emotion("neutral")
+        finally:
+
+            self.set_emotion("neutral")

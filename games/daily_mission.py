@@ -1,8 +1,8 @@
-
 import random
 
 from ai.ai_engine import AIEngine
 from ai.question_service import AIQuestionService
+from ai.intent_recognition import IntentRecognition
 
 
 class DailyMission:
@@ -73,7 +73,7 @@ class DailyMission:
     def listen(self):
 
         return self.navel.get_input(
-            "Student (Tipp / Stop): "
+            "Student (Antwort / Tipp / Wiederholen / Weiter / Stopp): "
         )
 
     def generate_mission(self, topic):
@@ -96,8 +96,9 @@ class DailyMission:
 
     def evaluate(self, mission, answer):
 
-        normalized_answer = answer.strip().casefold()
-        normalized_answer = normalized_answer.rstrip(".!?")
+        normalized_answer = (
+            answer.strip().casefold().rstrip(".!?")
+        )
 
         for expected in mission["answers"]:
 
@@ -169,138 +170,200 @@ class DailyMission:
 
         self.navel.speak(
             "Du bekommst fünf Alltagssituationen. "
-            "Du kannst jederzeit Tipp oder Stopp sagen."
+            "Du kannst ganz natürlich mit mir sprechen. "
+            "Du kannst mich um einen Tipp bitten, "
+            "eine Aufgabe wiederholen lassen, "
+            "eine Mission überspringen "
+            "oder das Spiel beenden."
         )
 
         selected_topics = random.sample(
             self.topics, 5
         )
 
-        for number, topic in enumerate(
-            selected_topics, start=1
-        ):
+        try:
 
-            self.set_emotion("thinking")
+            for number, topic in enumerate(
+                selected_topics, start=1
+            ):
 
-            mission = self.generate_mission(topic)
+                self.set_emotion("thinking")
 
-            if mission is None:
+                mission = self.generate_mission(topic)
 
-                if not fallback:
+                if mission is None:
+
+                    if not fallback:
+
+                        self.navel.speak(
+                            "Momentan sind keine weiteren "
+                            "Missionen verfügbar."
+                        )
+
+                        break
+
+                    mission = fallback.pop()
+
+                    print("Ersatzmission wird verwendet.")
+
+                print("\n" + "=" * 45)
+                print(f"Mission {number}: {mission['topic']}")
+                print("Niveau:", self.level)
+                print("=" * 45)
+
+                self.navel.speak(
+                    f"Mission Nummer {number}."
+                )
+
+                self.navel.speak(
+                    mission["question"]
+                )
+
+                empty_attempts = 0
+
+                while True:
+
+                    self.set_emotion("listening")
+
+                    answer = self.listen()
+
+                    intent = IntentRecognition.recognize(
+                        answer,
+                        allowed=[
+                            "hint",
+                            "repeat",
+                            "stop",
+                            "continue"
+                        ]
+                    )
+
+                    # Preserve expected exercise answers,
+                    # even if they resemble game commands.
+
+                    if answer:
+
+                        normalized = IntentRecognition.normalize(
+                            answer
+                        )
+
+                        expected_answers = [
+                            IntentRecognition.normalize(expected)
+                            for expected in mission["answers"]
+                        ]
+
+                        if normalized in expected_answers:
+
+                            intent = "answer"
+
+                    print("Erkannte Absicht:", intent)
+
+                    if intent == "empty":
+
+                        empty_attempts += 1
+
+                        if empty_attempts >= 3:
+
+                            self.navel.speak(
+                                "Ich konnte dich leider nicht verstehen. "
+                                "Wir kehren zum Hauptmenü zurück."
+                            )
+
+                            return
+
+                        self.navel.speak(
+                            "Kannst du das bitte wiederholen?"
+                        )
+
+                        continue
+
+                    empty_attempts = 0
+
+                    if intent == "hint":
+
+                        self.navel.speak(
+                            mission.get(
+                                "hint",
+                                "Versuche einen einfachen "
+                                "und vollständigen Satz."
+                            )
+                        )
+
+                        continue
+
+                    if intent == "repeat":
+
+                        self.navel.speak(
+                            mission["question"]
+                        )
+
+                        continue
+
+                    break
+
+                if intent == "stop":
 
                     self.navel.speak(
-                        "Momentan sind keine weiteren "
-                        "Missionen verfügbar."
+                        "Wir beenden die Mission."
                     )
 
                     break
 
-                mission = fallback.pop()
+                if intent == "continue":
 
-                print("Ersatzmission wird verwendet.")
+                    self.navel.speak(
+                        "Kein Problem. "
+                        "Wir machen mit der nächsten Mission weiter."
+                    )
 
-            print("\n" + "=" * 45)
-            print(f"Mission {number}: {mission['topic']}")
-            print("Niveau:", self.level)
-            print("=" * 45)
+                    continue
+
+                self.set_emotion("thinking")
+
+                result = self.evaluate(
+                    mission,
+                    answer
+                )
+
+                if result["correct"] is True:
+
+                    self.score += 10
+                    completed += 1
+
+                    self.navel.speak(
+                        result["feedback"],
+                        emotion="happy"
+                    )
+
+                elif result["correct"] is False:
+
+                    self.navel.speak(
+                        result["feedback"]
+                    )
+
+                    self.navel.speak(
+                        "Eine mögliche Antwort ist: "
+                        + mission["answers"][0]
+                    )
+
+                else:
+
+                    self.navel.speak(
+                        result["feedback"]
+                    )
+
+                print(f"Punktestand: {self.score}")
 
             self.navel.speak(
-                f"Mission Nummer {number}."
+                f"Sehr gut, {name}! "
+                f"Du hast {completed} Missionen erfolgreich "
+                f"abgeschlossen und {self.score} Punkte gesammelt.",
+                emotion="happy"
             )
 
             self.navel.speak(
-                mission["question"]
+                "Vielen Dank fürs Mitspielen!"
             )
 
-            while True:
+        finally:
 
-                self.set_emotion("listening")
-
-                answer = self.listen()
-
-                command = answer.lower().strip(" .!?")
-
-                if command in [
-                    "tipp", "hilfe", "einen tipp",
-                    "tipp bitte", "hilfe bitte"
-                ]:
-
-                    self.navel.speak(
-                        mission["hint"]
-                    )
-
-                    continue
-
-                if command in [
-                    "wiederholen",
-                    "bitte wiederholen",
-                    "noch einmal"
-                ]:
-
-                    self.navel.speak(
-                        mission["question"]
-                    )
-
-                    continue
-
-                if not answer:
-
-                    self.navel.speak(
-                        "Kannst du das bitte wiederholen?"
-                    )
-
-                    continue
-
-                break
-
-            if command in [
-                "stop", "stopp", "exit", "beenden"
-            ]:
-
-                break
-
-            self.set_emotion("thinking")
-
-            result = self.evaluate(mission, answer)
-
-            if result["correct"] is True:
-
-                self.score += 10
-                completed += 1
-
-                self.navel.speak(
-                    result["feedback"],
-                    emotion="happy"
-                )
-
-            elif result["correct"] is False:
-
-                self.navel.speak(
-                    result["feedback"]
-                )
-
-                self.navel.speak(
-                    "Eine mögliche Antwort ist: "
-                    + mission["answers"][0]
-                )
-
-            else:
-
-                self.navel.speak(
-                    result["feedback"]
-                )
-
-            print(f"Punktestand: {self.score}")
-
-        self.navel.speak(
-            f"Sehr gut, {name}! "
-            f"Du hast {completed} Missionen erfolgreich "
-            f"abgeschlossen und {self.score} Punkte gesammelt.",
-            emotion="happy"
-        )
-
-        self.navel.speak(
-            "Vielen Dank fürs Mitspielen!"
-        )
-
-        self.set_emotion("neutral")
+            self.set_emotion("neutral")

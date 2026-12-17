@@ -1,4 +1,3 @@
-
 import threading
 
 from app import robot_loop
@@ -12,13 +11,23 @@ def main():
 
     stop_event = threading.Event()
 
-    print("Navel German Learning wird gestartet ...")
+    print("=" * 50)
+    print("NAVEL GERMAN LEARNING")
+    print("Modus: Physischer Roboter")
+    print("=" * 50)
 
-    with navel.Robot() as robot:
+    try:
 
-        physical_robot = PhysicalRobot(robot)
+        with navel.Robot() as robot:
 
-        try:
+            print("Navel SDK verbunden.")
+
+            physical_robot = PhysicalRobot(robot)
+
+            physical_robot.set_input_mode("voice")
+
+            print("Sprachmodus aktiviert.")
+            print("Anwendung wird gestartet ...")
 
             robot_loop(
                 physical_robot,
@@ -26,14 +35,27 @@ def main():
                 physical=True
             )
 
-        except KeyboardInterrupt:
+    except KeyboardInterrupt:
 
-            print("\nProgramm wird beendet.")
+        print("\nProgramm wird beendet.")
 
-        finally:
+    except Exception as error:
 
-            stop_event.set()
+        print(
+            "Navel Systemfehler:",
+            type(error).__name__,
+            error
+        )
+
+        raise
+
+    finally:
+
+        stop_event.set()
+
+        print("Navel German Learning beendet.")
 
 
 if __name__ == "__main__":
+
     main()

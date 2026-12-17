@@ -1,4 +1,4 @@
-
+from ai.intent_recognition import IntentRecognition
 from learning.engine import LearningEngine
 from learning.memory import StudentMemory
 from ai.ai_engine import AIEngine
@@ -26,7 +26,7 @@ class LearningGame:
     def listen(self):
 
         return self.navel.get_input(
-            "Student (Stopp): "
+            "Student (Antwort / Tipp / Wiederholen / Weiter / Stopp): "
         )
 
     def play(self):
@@ -52,167 +52,250 @@ class LearningGame:
             f"Hallo {name}! "
             f"Dein aktuelles Deutschniveau ist {level}. "
             "Wir machen fünf Deutschübungen. "
-            "Du kannst jederzeit Stopp sagen.",
+            "Du kannst mich jederzeit um einen Tipp bitten. "
+            "Ich kann eine Frage wiederholen. "
+            "Du kannst auch eine Aufgabe überspringen "
+            "oder das Training beenden.",
             emotion="happy"
         )
 
         correct_answers = 0
         total_questions = 0
 
-        for i in range(5):
+        try:
 
-            level = self.engine.get_level()
+            for i in range(5):
 
-            exercise = self.engine.get_question(
-                student_id
-            )
+                level = self.engine.get_level()
 
-            question = exercise["question"]
-
-            if exercise["topic"] == "Dativ":
-
-                question = question.replace(
-                    "Ergänze den Artikel:",
-                    "Ergänze den bestimmten Artikel:"
+                exercise = self.engine.get_question(
+                    student_id
                 )
 
-            print(f"\n--- Übung {i + 1} ---")
-            print("Niveau:", level)
-            print("Thema:", exercise["topic"])
+                question = exercise["question"]
 
-            self.navel.speak(
-                f"Aufgabe Nummer {i + 1}."
-            )
+                if exercise["topic"] == "Dativ":
 
-            self.navel.speak(question)
+                    question = question.replace(
+                        "Ergänze den Artikel:",
+                        "Ergänze den bestimmten Artikel:"
+                    )
 
-            answer = self.listen()
-
-            while not answer:
+                print(f"\n--- Übung {i + 1} ---")
+                print("Niveau:", level)
+                print("Thema:", exercise["topic"])
 
                 self.navel.speak(
-                    "Ich habe dich leider nicht verstanden. "
-                    "Kannst du deine Antwort bitte wiederholen?"
+                    f"Aufgabe Nummer {i + 1}."
                 )
 
-                answer = self.listen()
+                self.navel.speak(question)
 
-            command = answer.lower().strip(" .!?")
+                empty_attempts = 0
 
-            if command in [
-                "stopp", "stop", "beenden", "ende"
-            ]:
+                while True:
 
-                self.navel.speak(
-                    "Natürlich! Dein Fortschritt bleibt gespeichert."
-                )
+                    answer = self.listen()
 
-                break
+                    intent = IntentRecognition.recognize(
+                        answer,
+                        allowed=[
+                            "stop",
+                            "hint",
+                            "repeat",
+                            "continue"
+                        ]
+                    )
 
-            self.navel.set_emotion("thinking")
+                    print("Erkannte Absicht:", intent)
 
-            result = self.engine.process_answer(
-                student_id,
-                exercise,
-                answer
-            )
+                    if intent == "empty":
 
-            print("Antwort:", answer)
-            print("Ergebnis:", result["correct"])
-            print("Bewertung:", result["source"])
+                        empty_attempts += 1
 
-            if result["correct"] is True:
+                        if empty_attempts >= 3:
 
-                correct_answers += 1
-                total_questions += 1
+                            self.navel.speak(
+                                "Ich konnte dich leider nicht verstehen. "
+                                "Dein bisheriger Fortschritt bleibt gespeichert."
+                            )
 
-                self.navel.speak(
-                    result["feedback"],
-                    emotion="happy"
-                )
+                            return
 
-            elif result["correct"] is False:
+                        self.navel.speak(
+                            "Kannst du das bitte wiederholen?"
+                        )
 
-                total_questions += 1
+                        continue
 
-                self.navel.speak(
-                    result["feedback"]
-                )
+                    empty_attempts = 0
 
-                self.navel.speak(
-                    "Eine mögliche richtige Antwort ist: "
-                    + exercise["answers"][0]
-                )
+                    if intent == "repeat":
 
-            else:
+                        self.navel.speak(question)
 
-                self.navel.speak(
-                    result["feedback"]
-                )
+                        continue
 
-            new_level = self.engine.get_level()
+                    if intent == "hint":
 
-            if new_level != level:
+                        self.navel.set_emotion("thinking")
 
-                print(
-                    f"Niveau geändert: {level} -> {new_level}"
-                )
+                        try:
 
-                levels = self.engine.selector.adaptive.LEVELS
+                            hint = self.ai.ask(
+                                f"""
+                                Du bist ein freundlicher Deutschlehrer.
 
-                if levels.index(new_level) > levels.index(level):
+                                Sprachniveau: {level}
+                                Aufgabe: {question}
+                                Thema: {exercise["topic"]}
+                                Richtige Antwort: {exercise["answers"][0]}
+
+                                Gib einen kurzen und hilfreichen Tipp.
+                                Verrate nicht die richtige Lösung.
+                                Antworte auf Deutsch.
+                                Verwende maximal zwei einfache Sätze.
+                                """
+                            )
+
+                            self.navel.speak(hint)
+
+                        except Exception as error:
+
+                            print("Hinweis-Fehler:", error)
+
+                            self.navel.speak(
+                                "Achte besonders auf das Thema: "
+                                + exercise["topic"]
+                            )
+
+                        continue
+
+                    break
+
+                if intent == "stop":
 
                     self.navel.speak(
-                        "Sehr gut! Wir versuchen jetzt "
-                        "etwas schwierigere Aufgaben.",
+                        "Dein Fortschritt bleibt gespeichert."
+                    )
+
+                    break
+
+                if intent == "continue":
+
+                    self.navel.speak(
+                        "Kein Problem. "
+                        "Wir machen mit der nächsten Aufgabe weiter."
+                    )
+
+                    continue
+
+                self.navel.set_emotion("thinking")
+
+                result = self.engine.process_answer(
+                    student_id,
+                    exercise,
+                    answer
+                )
+
+                print("Antwort:", answer)
+                print("Ergebnis:", result["correct"])
+                print("Bewertung:", result["source"])
+
+                if result["correct"] is True:
+
+                    correct_answers += 1
+                    total_questions += 1
+
+                    self.navel.speak(
+                        result["feedback"],
                         emotion="happy"
+                    )
+
+                elif result["correct"] is False:
+
+                    total_questions += 1
+
+                    self.navel.speak(
+                        result["feedback"]
+                    )
+
+                    self.navel.speak(
+                        "Eine mögliche richtige Antwort ist: "
+                        + exercise["answers"][0]
                     )
 
                 else:
 
                     self.navel.speak(
-                        "Wir üben jetzt mit etwas "
-                        "einfacheren Aufgaben."
+                        result["feedback"]
                     )
 
-        progress = self.engine.get_progress(
-            student_id
-        )
+                new_level = self.engine.get_level()
 
-        print("\n--- Lernfortschritt ---")
-        print("Name:", name)
-        print("Profil-ID:", student_id)
-        print("Aktuelles Niveau:", self.engine.get_level())
-        print("Gesamtfortschritt:", progress)
+                if new_level != level:
 
-        self.navel.speak(
-            f"Super, {name}! "
-            f"Du hast {correct_answers} von "
-            f"{total_questions} bewerteten Aufgaben "
-            "richtig beantwortet.",
-            emotion="happy"
-        )
+                    print(
+                        f"Niveau geändert: {level} -> {new_level}"
+                    )
 
-        weak_topics = (
-            self.engine.selector.memory.get_weak_topics(
+                    levels = self.engine.selector.adaptive.LEVELS
+
+                    if levels.index(new_level) > levels.index(level):
+
+                        self.navel.speak(
+                            "Sehr gut! Wir versuchen jetzt "
+                            "etwas schwierigere Aufgaben.",
+                            emotion="happy"
+                        )
+
+                    else:
+
+                        self.navel.speak(
+                            "Wir üben jetzt mit etwas "
+                            "einfacheren Aufgaben."
+                        )
+
+            progress = self.engine.get_progress(
                 student_id
             )
-        )
 
-        if weak_topics:
-
-            topic = weak_topics[0][0]
+            print("\n--- Lernfortschritt ---")
+            print("Name:", name)
+            print("Profil-ID:", student_id)
+            print("Aktuelles Niveau:", self.engine.get_level())
+            print("Gesamtfortschritt:", progress)
 
             self.navel.speak(
-                f"Beim nächsten Mal können wir "
-                f"das Thema {topic} weiter üben."
+                f"Super, {name}! "
+                f"Du hast {correct_answers} von "
+                f"{total_questions} bewerteten Aufgaben "
+                "richtig beantwortet.",
+                emotion="happy"
             )
 
-        self.navel.speak(
-            "Dein Lernfortschritt wurde gespeichert. "
-            f"Dein aktuelles Niveau ist {self.engine.get_level()}. "
-            "Bis zum nächsten Mal!",
-            emotion="happy"
-        )
+            weak_topics = (
+                self.engine.selector.memory.get_weak_topics(
+                    student_id
+                )
+            )
 
-        self.navel.set_emotion("neutral")
+            if weak_topics:
+
+                topic = weak_topics[0][0]
+
+                self.navel.speak(
+                    f"Beim nächsten Mal können wir "
+                    f"das Thema {topic} weiter üben."
+                )
+
+            self.navel.speak(
+                "Dein Lernfortschritt wurde gespeichert. "
+                f"Dein aktuelles Niveau ist {self.engine.get_level()}. "
+                "Bis zum nächsten Mal!",
+                emotion="happy"
+            )
+
+        finally:
+
+            self.navel.set_emotion("neutral")

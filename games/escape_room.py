@@ -1,5 +1,5 @@
-
 from ai.ai_engine import AIEngine
+from ai.intent_recognition import IntentRecognition
 
 
 class EscapeRoom:
@@ -19,7 +19,7 @@ class EscapeRoom:
     def listen(self):
 
         return self.navel.get_input(
-            "\nStudent (Tipp / Stop): "
+            "\nStudent (Antwort / Tipp / Wiederholen / Stopp): "
         )
 
     def play(self):
@@ -46,8 +46,11 @@ class EscapeRoom:
         print("Eingabemodus:", self.navel.get_input_mode())
 
         self.navel.speak(
-            "Wenn du Hilfe brauchst, sage Tipp. "
-            "Wenn du das Spiel verlassen möchtest, sage Stopp."
+            "Du kannst ganz natürlich mit mir sprechen. "
+            "Wenn du Hilfe brauchst, kannst du mich "
+            "um einen Tipp bitten. "
+            "Ich kann auch eine Frage wiederholen. "
+            "Du kannst das Spiel jederzeit beenden."
         )
 
         self.history = [
@@ -85,8 +88,21 @@ class EscapeRoom:
                 Der Spieler kann mündlich antworten.
                 Berücksichtige mögliche Fehler der
                 automatischen Spracherkennung.
+
                 Formuliere Rätsel so, dass sie auch
                 ohne Bildschirm verständlich sind.
+
+                Regeln für Spielbefehle:
+
+                - Bei einem Tipp gib nur einen Hinweis.
+                - Verrate nicht direkt die richtige Lösung.
+                - Bleibe beim aktuellen Rätsel.
+                - Bewerte einen Tipp-Wunsch nicht als Antwort.
+                - Bei einer Wiederholung stelle dieselbe Aufgabe.
+                - Erstelle dabei kein neues Rätsel.
+                - Wenn der Spieler weitermachen möchte,
+                  fahre mit dem aktuellen Spielstand fort.
+                - Überspringe keine ungelösten Rätsel.
 
                 Antworte ausschließlich auf Deutsch.
                 Verwende kurze, natürliche Sätze.
@@ -102,81 +118,133 @@ class EscapeRoom:
             }
         ]
 
-        while True:
+        try:
 
-            self.set_emotion("thinking")
+            while True:
 
-            try:
+                self.set_emotion("thinking")
 
-                response = self.ai.client.chat.completions.create(
-                    model=self.ai.model,
-                    messages=self.history,
-                    max_completion_tokens=2048
-                )
+                try:
 
-                message = response.choices[0].message.content
+                    message = self.ai.ask(self.history)
 
-                if not message:
-                    raise ValueError("Leere KI-Antwort.")
+                    if not message or not message.strip():
+                        raise ValueError("Leere KI-Antwort.")
 
-            except Exception as error:
+                except Exception as error:
 
-                print("KI-Fehler:", error)
+                    print("KI-Fehler:", error)
 
-                self.navel.speak(
-                    "Die KI ist momentan nicht verfügbar.",
-                    emotion="sad"
-                )
+                    self.navel.speak(
+                        "Die KI ist momentan nicht verfügbar.",
+                        emotion="sad"
+                    )
 
-                return
+                    return
 
-            self.history.append({
-                "role": "assistant",
-                "content": message
-            })
+                self.history.append({
+                    "role": "assistant",
+                    "content": message
+                })
 
-            finished = "SPIEL_ENDE" in message
+                finished = "SPIEL_ENDE" in message
 
-            spoken_message = message.replace(
-                "SPIEL_ENDE", ""
-            ).strip()
+                spoken_message = message.replace(
+                    "SPIEL_ENDE", ""
+                ).strip()
 
-            if spoken_message:
+                if spoken_message:
 
-                self.navel.speak(
-                    spoken_message,
-                    emotion="happy" if finished else "neutral"
-                )
+                    self.navel.speak(
+                        spoken_message,
+                        emotion="happy" if finished else "neutral"
+                    )
 
-            if finished:
-                break
+                if finished:
+                    break
 
-            self.set_emotion("listening")
+                empty_attempts = 0
 
-            answer = self.listen()
+                while True:
 
-            while not answer:
+                    self.set_emotion("listening")
 
-                self.navel.speak(
-                    "Kannst du das bitte wiederholen?"
-                )
+                    answer = self.listen()
 
-                answer = self.listen()
+                    intent = IntentRecognition.recognize(
+                        answer,
+                        allowed=[
+                            "stop",
+                            "hint",
+                            "repeat",
+                            "continue"
+                        ]
+                    )
 
-            if answer.lower().strip(" .!?") in [
-                "stop", "stopp", "exit", "beenden"
-            ]:
+                    print("Erkannte Absicht:", intent)
 
-                self.navel.speak(
-                    f"Bis zum nächsten Abenteuer, {name}!",
-                    emotion="happy"
-                )
+                    if intent == "empty":
 
-                break
+                        empty_attempts += 1
 
-            self.history.append({
-                "role": "user",
-                "content": answer
-            })
+                        if empty_attempts >= 3:
 
-        self.set_emotion("neutral")
+                            self.navel.speak(
+                                "Ich konnte dich leider nicht verstehen. "
+                                "Wir kehren zum Hauptmenü zurück."
+                            )
+
+                            return
+
+                        self.navel.speak(
+                            "Kannst du das bitte wiederholen?"
+                        )
+
+                        continue
+
+                    if intent == "stop":
+
+                        self.navel.speak(
+                            f"Bis zum nächsten Abenteuer, {name}!",
+                            emotion="happy"
+                        )
+
+                        return
+
+                    elif intent == "hint":
+
+                        user_message = (
+                            "Bitte gib mir einen kleinen Hinweis "
+                            "zum aktuellen Rätsel, ohne die Lösung "
+                            "zu verraten."
+                        )
+
+                    elif intent == "repeat":
+
+                        user_message = (
+                            "Bitte wiederhole die aktuelle Aufgabe. "
+                            "Stelle kein neues Rätsel."
+                        )
+
+                    elif intent == "continue":
+
+                        user_message = (
+                            "Ich möchte weitermachen. "
+                            "Setze das Abenteuer beim aktuellen "
+                            "Spielstand fort."
+                        )
+
+                    else:
+
+                        user_message = answer
+
+                    self.history.append({
+                        "role": "user",
+                        "content": user_message
+                    })
+
+                    break
+
+        finally:
+
+            self.set_emotion("neutral")

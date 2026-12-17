@@ -1,7 +1,7 @@
-
 import cv2
 
 from ai.ai_engine import AIEngine
+from ai.intent_recognition import IntentRecognition
 from vision.object_detector import ObjectDetector
 
 
@@ -23,35 +23,89 @@ class VisionGame:
     def listen(self):
 
         return self.navel.get_input(
-            "Student (Neu / Tipp / Stop): "
+            "Student (Antwort / Neu / Tipp / Wiederholen / Stopp): "
         )
 
+    def recognize_intent(self, answer):
+
+        intent = IntentRecognition.recognize(
+            answer,
+            allowed=["stop", "hint", "repeat"]
+        )
+
+        if intent != "answer":
+
+            return intent
+
+        normalized = IntentRecognition.normalize(answer)
+
+        new_commands = [
+            "neu",
+            "neuer gegenstand",
+            "neues objekt",
+            "anderer gegenstand",
+            "ich möchte einen neuen gegenstand zeigen",
+            "ich möchte dir etwas anderes zeigen",
+            "lass uns ein neues objekt suchen",
+            "ich möchte etwas anderes zeigen"
+        ]
+
+        if normalized in new_commands:
+
+            return "new"
+
+        return "answer"
+
     def wait_until_ready(self):
+
+        empty_attempts = 0
 
         while True:
 
             answer = self.listen()
-            command = answer.lower().strip(" .!?")
 
-            if command in [
-                "stop", "stopp", "exit", "beenden"
-            ]:
+            intent = self.recognize_intent(answer)
+
+            if intent == "stop":
 
                 return False
 
-            if command in [
+            if intent == "empty":
+
+                empty_attempts += 1
+
+                if empty_attempts >= 3:
+
+                    return False
+
+                self.navel.speak(
+                    "Ich habe dich nicht verstanden."
+                )
+
+                continue
+
+            empty_attempts = 0
+
+            normalized = IntentRecognition.normalize(answer)
+
+            ready_commands = [
                 "bereit",
                 "ja",
                 "fertig",
                 "ich bin bereit",
-                "jetzt",
+                "ja ich bin bereit",
+                "du kannst anfangen",
+                "du kannst schauen",
+                "ich bin fertig",
                 "los"
-            ]:
+            ]
+
+            if normalized in ready_commands:
 
                 return True
 
             self.navel.speak(
-                "Bitte sage Bereit oder Stopp."
+                "Sag mir, wenn du bereit bist."
             )
 
     def scan_objects_pc(self):
@@ -80,7 +134,7 @@ class VisionGame:
 
                     self.navel.speak(
                         "Zeige mir einen Gegenstand. "
-                        "Sage Bereit, wenn ich ihn ansehen soll."
+                        "Sag mir, wenn du bereit bist."
                     )
 
                     if not self.wait_until_ready():
@@ -88,9 +142,6 @@ class VisionGame:
                         return []
 
                     self.set_emotion("thinking")
-
-                    # Read several frames to obtain
-                    # a recent camera image.
 
                     success = False
                     frame = None
@@ -116,9 +167,7 @@ class VisionGame:
 
                     if objects:
 
-                        selected_objects = objects.copy()
-
-                        return selected_objects
+                        return objects.copy()
 
                     self.navel.speak(
                         "Ich konnte keinen Gegenstand erkennen. "
@@ -194,8 +243,7 @@ class VisionGame:
 
             self.navel.speak(
                 "Zeige mir einen Gegenstand. "
-                "Sage oder schreibe Bereit, "
-                "wenn ich ihn ansehen soll."
+                "Sag mir, wenn du bereit bist."
             )
 
             if not self.wait_until_ready():
@@ -272,181 +320,209 @@ class VisionGame:
         )
 
         self.navel.speak(
-            "Du kannst jederzeit Tipp sagen, "
-            "wenn du Hilfe brauchst. "
-            "Sage Neu für einen neuen Gegenstand "
-            "oder Stopp, um das Spiel zu beenden."
+            "Zeige mir einen Gegenstand. "
+            "Wir machen gemeinsam Deutschübungen. "
+            "Du kannst mich um einen Tipp bitten, "
+            "eine Frage wiederholen lassen, "
+            "mir einen neuen Gegenstand zeigen "
+            "oder das Spiel beenden."
         )
 
-        while True:
-
-            objects = self.scan_objects()
-
-            if not objects:
-
-                self.navel.speak(
-                    "Das Kameraspiel wurde beendet."
-                )
-
-                self.set_emotion("neutral")
-
-                return
-
-            print("Erkannte Objekte:", objects)
-
-            self.navel.speak(
-                "Ich habe folgende Gegenstände erkannt: "
-                + ", ".join(objects),
-                emotion="happy"
-            )
-
-            history = [
-                {
-                    "role": "system",
-                    "content": f"""
-                    Du bist Navel, ein freundlicher
-                    Deutschlernroboter.
-
-                    Sprachniveau: {level}
-
-                    Erkannte Gegenstände: {objects}
-
-                    Erstelle interaktive Deutschübungen
-                    mit diesen Gegenständen.
-
-                    Variiere zwischen:
-                    - Artikel
-                    - Wortschatz
-                    - Plural
-                    - Satzbildung
-                    - Grammatik
-                    - Beschreibung
-                    - Alltagsdialogen
-
-                    Stelle nur eine Frage gleichzeitig.
-                    Bewerte jede Antwort freundlich.
-                    Akzeptiere alternative richtige Antworten.
-                    Erkläre Fehler kurz.
-                    Vermeide Wiederholungen.
-                    Gib Hinweise bei Bedarf.
-                    Verwende nur erkannte Gegenstände
-                    als Grundlage der Übungen.
-                    Passe die Übungen an das Niveau an.
-                    Frage nicht erneut nach dem Niveau.
-
-                    Der Student kann mündlich antworten.
-                    Berücksichtige mögliche Fehler der
-                    automatischen Spracherkennung.
-
-                    Formuliere Aufgaben so, dass sie
-                    mündlich beantwortet werden können.
-
-                    Antworte auf Deutsch.
-                    Verwende kurze Sätze.
-                    Kein Markdown.
-                    """
-                },
-                {
-                    "role": "user",
-                    "content": "Beginne mit einer Übung."
-                }
-            ]
+        try:
 
             while True:
 
-                self.set_emotion("thinking")
+                objects = self.scan_objects()
 
-                try:
+                if not objects:
 
-                    response = (
-                        self.ai.client.chat.completions.create(
-                            model=self.ai.model,
-                            messages=history,
-                            max_completion_tokens=2048
+                    self.navel.speak(
+                        "Das Kameraspiel wurde beendet."
+                    )
+
+                    return
+
+                print("Erkannte Objekte:", objects)
+
+                self.navel.speak(
+                    "Ich habe folgende Gegenstände erkannt: "
+                    + ", ".join(objects),
+                    emotion="happy"
+                )
+
+                history = [
+                    {
+                        "role": "system",
+                        "content": f"""
+                        Du bist Navel, ein freundlicher
+                        Deutschlernroboter.
+
+                        Sprachniveau: {level}
+
+                        Erkannte Gegenstände: {objects}
+
+                        Erstelle interaktive Deutschübungen
+                        mit diesen Gegenständen.
+
+                        Variiere zwischen:
+
+                        - Artikel
+                        - Wortschatz
+                        - Plural
+                        - Satzbildung
+                        - Grammatik
+                        - Beschreibung
+                        - Alltagsdialogen
+
+                        Stelle nur eine Frage gleichzeitig.
+                        Bewerte jede Antwort freundlich.
+                        Akzeptiere alternative richtige Antworten.
+                        Erkläre Fehler kurz.
+                        Vermeide wiederholte Aufgaben.
+
+                        Verwende nur erkannte Gegenstände
+                        als Grundlage der Übungen.
+
+                        Passe die Übungen an das Niveau an.
+                        Frage nicht erneut nach dem Niveau.
+
+                        Der Student kann mündlich antworten.
+
+                        Berücksichtige mögliche Fehler der
+                        automatischen Spracherkennung.
+
+                        Formuliere Aufgaben so, dass sie
+                        mündlich beantwortet werden können.
+
+                        Regeln für Spielbefehle:
+
+                        - Gib bei einem Tipp nur einen Hinweis.
+                        - Verrate nicht die richtige Lösung.
+                        - Bleibe bei der aktuellen Aufgabe.
+                        - Bewerte Spielbefehle nicht als Antworten.
+                        - Wiederhole bei Bedarf dieselbe Aufgabe.
+                        - Erstelle bei einer Wiederholung
+                          keine neue Aufgabe.
+
+                        Antworte auf Deutsch.
+                        Verwende kurze Sätze.
+                        Kein Markdown.
+                        """
+                    },
+                    {
+                        "role": "user",
+                        "content": "Beginne mit einer Übung."
+                    }
+                ]
+
+                while True:
+
+                    self.set_emotion("thinking")
+
+                    try:
+
+                        message = self.ai.ask(history)
+
+                        if not message or not message.strip():
+
+                            raise ValueError(
+                                "Leere KI-Antwort."
+                            )
+
+                    except Exception as error:
+
+                        print("KI-Fehler:", error)
+
+                        self.navel.speak(
+                            "Die KI ist momentan nicht verfügbar."
                         )
-                    )
 
-                    message = (
-                        response.choices[0].message.content
-                    )
+                        return
 
-                    if not message:
+                    history.append({
+                        "role": "assistant",
+                        "content": message
+                    })
 
-                        raise ValueError("Leere KI-Antwort.")
+                    self.navel.speak(message)
 
-                except Exception as error:
+                    empty_attempts = 0
 
-                    print("KI-Fehler:", error)
+                    while True:
 
-                    self.navel.speak(
-                        "Die KI ist momentan nicht verfügbar."
-                    )
+                        self.set_emotion("listening")
 
-                    self.set_emotion("neutral")
+                        answer = self.listen()
 
-                    return
+                        intent = self.recognize_intent(
+                            answer
+                        )
 
-                history.append({
-                    "role": "assistant",
-                    "content": message
-                })
+                        print("Erkannte Absicht:", intent)
 
-                self.navel.speak(message)
+                        if intent == "empty":
 
-                self.set_emotion("listening")
+                            empty_attempts += 1
 
-                answer = self.listen()
+                            if empty_attempts >= 3:
 
-                while not answer:
+                                self.navel.speak(
+                                    "Ich konnte dich leider "
+                                    "nicht verstehen. "
+                                    "Wir kehren zum Hauptmenü zurück."
+                                )
 
-                    self.navel.speak(
-                        "Kannst du das bitte wiederholen?"
-                    )
+                                return
 
-                    answer = self.listen()
+                            self.navel.speak(
+                                "Kannst du das bitte wiederholen?"
+                            )
 
-                command = answer.lower().strip(" .!?")
+                            continue
 
-                if command in [
-                    "stop", "stopp", "exit", "beenden"
-                ]:
+                        break
 
-                    self.navel.speak(
-                        f"Vielen Dank fürs Mitspielen, {name}!",
-                        emotion="happy"
-                    )
+                    if intent == "stop":
 
-                    self.set_emotion("neutral")
+                        self.navel.speak(
+                            f"Vielen Dank fürs Mitspielen, {name}!",
+                            emotion="happy"
+                        )
 
-                    return
+                        return
 
-                if command in [
-                    "neu",
-                    "neuer gegenstand",
-                    "neues objekt",
-                    "anderer gegenstand"
-                ]:
+                    if intent == "new":
 
-                    self.navel.speak(
-                        "Natürlich! Zeige mir etwas Neues."
-                    )
+                        self.navel.speak(
+                            "Natürlich! Zeige mir etwas Neues."
+                        )
 
-                    break
+                        break
 
-                if command in [
-                    "tipp",
-                    "hilfe",
-                    "tipp bitte",
-                    "hilfe bitte"
-                ]:
+                    if intent == "hint":
 
-                    answer = (
-                        "Gib mir bitte einen kurzen Hinweis "
-                        "zur aktuellen Aufgabe, ohne die "
-                        "Lösung direkt zu verraten."
-                    )
+                        user_message = (
+                            "Gib mir bitte einen kurzen Hinweis "
+                            "zur aktuellen Aufgabe, ohne die "
+                            "Lösung direkt zu verraten."
+                        )
 
-                history.append({
-                    "role": "user",
-                    "content": answer
-                })
+                    elif intent == "repeat":
+
+                        user_message = (
+                            "Wiederhole die aktuelle Aufgabe. "
+                            "Stelle keine neue Frage."
+                        )
+
+                    else:
+
+                        user_message = answer
+
+                    history.append({
+                        "role": "user",
+                        "content": user_message
+                    })
+
+        finally:
+
+            self.set_emotion("neutral")

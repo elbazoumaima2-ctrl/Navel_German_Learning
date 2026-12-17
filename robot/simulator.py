@@ -1,6 +1,13 @@
-
+import os
+import time
+import numpy as np
 import pyttsx3
 import speech_recognition as sr
+
+from dotenv import load_dotenv
+from openai import OpenAI
+
+load_dotenv()
 
 
 class NavelSimulator:
@@ -10,10 +17,21 @@ class NavelSimulator:
         self.face = face
         self.input_mode = "voice"
 
+        self.microphone_index = 1
+        self.max_attempts = 3
+
+        self.recording_duration = 5
+        self.silence_threshold = 100
+
         self.recognizer = sr.Recognizer()
 
-        self.recognizer.dynamic_energy_threshold = True
-        self.recognizer.pause_threshold = 1.0
+        self.client = OpenAI(
+            api_key=os.getenv("GROQ_API_KEY"),
+            base_url="https://api.groq.com/openai/v1",
+            timeout=30.0
+        )
+
+        self.whisper_model = "whisper-large-v3"
 
     def set_input_mode(self, mode):
 
@@ -34,7 +52,7 @@ class NavelSimulator:
     def get_input(self, prompt="Student: "):
 
         if self.input_mode == "voice":
-            return (self.listen() or "").strip()
+            return self.listen()
 
         self.set_emotion("listening")
 
@@ -61,7 +79,6 @@ class NavelSimulator:
                 "german" in voice.name.lower()
                 or "deutsch" in voice.name.lower()
             ):
-
                 engine.setProperty("voice", voice.id)
                 break
 
@@ -85,80 +102,98 @@ class NavelSimulator:
         if self.face:
             self.face.set_speaking(False)
 
-        self.set_emotion("listening")
+        for attempt in range(self.max_attempts):
 
-        try:
+            try:
 
-            with sr.Microphone() as source:
+                time.sleep(0.8)
 
-                print("Mikrofon wird vorbereitet ...")
+                with sr.Microphone(
+                    device_index=self.microphone_index
+                ) as source:
 
-                self.recognizer.adjust_for_ambient_noise(
-                    source,
-                    duration=1
+                    self.set_emotion("listening")
+
+                    print("\nNavel hört zu ...")
+                    print("Bitte jetzt sprechen!", flush=True)
+
+                    audio = self.recognizer.record(
+                        source,
+                        duration=self.recording_duration
+                    )
+
+                self.set_emotion("thinking")
+
+                samples = np.frombuffer(
+                    audio.get_raw_data(convert_width=2),
+                    dtype=np.int16
+                ).astype(np.float32)
+
+                rms = (
+                    float(np.sqrt(np.mean(samples ** 2)))
+                    if samples.size else 0.0
                 )
 
-                print("Navel hört zu. Bitte sprechen!")
+                print("Audio energy:", round(rms, 2))
 
-                audio = self.recognizer.listen(
-                    source,
-                    timeout=10,
-                    phrase_time_limit=15
+                if rms < self.silence_threshold:
+
+                    print("Keine Sprache erkannt.")
+
+                    if attempt < self.max_attempts - 1:
+                        self.speak(
+                            "Ich habe dich nicht gehört. "
+                            "Versuche es bitte noch einmal."
+                        )
+
+                    continue
+
+                print("Sprache wird erkannt ...")
+
+                transcription = (
+                    self.client.audio.transcriptions.create(
+                        file=("audio.wav", audio.get_wav_data()),
+                        model=self.whisper_model,
+                        language="de",
+                        temperature=0
+                    )
                 )
 
-            self.set_emotion("thinking")
+                answer = transcription.text.strip()
 
-            print("Antwort wird erkannt ...")
+                if answer:
 
-            answer = self.recognizer.recognize_google(
-                audio,
-                language="de-DE"
-            )
+                    print(f"Student: {answer}")
 
-            print(f"Student: {answer}")
+                    return answer
 
-            return answer.strip()
+                if attempt < self.max_attempts - 1:
 
-        except sr.WaitTimeoutError:
+                    self.speak(
+                        "Kannst du das bitte wiederholen?"
+                    )
 
-            print("Fehler: WaitTimeoutError")
+            except Exception as error:
 
-            self.speak(
-                "Ich habe nichts gehört."
-            )
+                print(
+                    f"Spracherkennungsfehler: "
+                    f"{type(error).__name__}: {error}"
+                )
 
-        except sr.UnknownValueError:
+                self.speak(
+                    "Bei der Spracherkennung ist "
+                    "ein Fehler aufgetreten."
+                )
 
-            print("Fehler: UnknownValueError")
+                return ""
 
-            self.speak(
-                "Entschuldigung, ich habe dich nicht verstanden."
-            )
+            finally:
 
-        except sr.RequestError as error:
-
-            print(f"Fehler: RequestError: {error}")
-
-        except Exception as error:
-
-            print(
-                f"Fehler: {type(error).__name__}: {error}"
-            )
-
-        finally:
-
-            self.set_emotion("neutral")
+                self.set_emotion("neutral")
 
         self.speak(
-            "Bitte gib deine Antwort ein."
+            "Leider konnte ich deine Antwort "
+            "nicht erkennen."
         )
 
-        self.set_emotion("listening")
-
-        try:
-
-            return input("Student: ").strip()
-
-        finally:
-
-            self.set_emotion("neutral")
+        return ""

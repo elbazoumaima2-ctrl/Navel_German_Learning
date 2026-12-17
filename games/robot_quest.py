@@ -1,8 +1,8 @@
-
 import random
 from collections import deque
 
 from ai.ai_engine import AIEngine
+from ai.intent_recognition import IntentRecognition
 
 
 class RobotQuest:
@@ -27,11 +27,67 @@ class RobotQuest:
             "UNTEN": (1, 0)
         }
 
+    def set_emotion(self, emotion):
+
+        self.navel.set_emotion(emotion)
+
     def listen(self):
 
         return self.navel.get_input(
-            "Dein Befehl (Tipp / Stopp): "
+            "Dein Befehl (Richtung / Tipp / Position / Ziel / Stopp): "
         )
+
+    def recognize_intent(self, answer):
+
+        intent = IntentRecognition.recognize(
+            answer,
+            allowed=["stop", "hint", "repeat"]
+        )
+
+        if intent != "answer":
+
+            return intent
+
+        normalized = IntentRecognition.normalize(answer)
+
+        position_commands = [
+            "position",
+            "wo bist du",
+            "wo sind wir",
+            "wo befindest du dich",
+            "kannst du mir sagen wo du bist",
+            "sag mir deine position",
+            "was ist deine aktuelle position"
+        ]
+
+        goal_commands = [
+            "ziel",
+            "wo ist das ziel",
+            "wo befindet sich das ziel",
+            "kannst du mir sagen wo das ziel ist",
+            "zeig mir das ziel",
+            "wo müssen wir hin"
+        ]
+
+        stop_commands = [
+            "zurück",
+            "ich möchte die mission beenden",
+            "lass uns die mission beenden"
+        ]
+
+        if normalized in position_commands:
+
+            return "position"
+
+        if normalized in goal_commands:
+
+            return "goal"
+
+        if normalized in stop_commands:
+
+            return "stop"
+
+        return "answer"
 
     def generate_map(self):
 
@@ -44,7 +100,8 @@ class RobotQuest:
             for row in range(self.size)
             for col in range(self.size)
             if (row, col) not in [
-                self.position, self.goal
+                self.position,
+                self.goal
             ]
         ]
 
@@ -158,83 +215,127 @@ class RobotQuest:
 
             if self.valid_position(next_position):
 
-                available.append(direction.lower())
+                available.append(
+                    direction.lower()
+                )
 
-        self.navel.speak(
+        message = (
             f"Ich bin in Zeile {row + 1}, "
             f"Spalte {col + 1}. "
-            "Ich kann nach "
-            + " oder ".join(available)
-            + " gehen."
+        )
+
+        if available:
+
+            message += (
+                "Ich kann nach "
+                + " oder ".join(available)
+                + " gehen."
+            )
+
+        self.navel.speak(message)
+
+    def describe_goal(self):
+
+        row, col = self.goal
+
+        self.navel.speak(
+            f"Das Ziel ist in Zeile {row + 1}, "
+            f"Spalte {col + 1}."
         )
 
     def interpret_command(self, answer):
 
-        command = answer.lower().strip(" .!?")
+        command = IntentRecognition.normalize(answer)
 
-        direct_commands = {
-            "links": "LINKS",
-            "nach links": "LINKS",
-            "geh nach links": "LINKS",
-            "gehe nach links": "LINKS",
+        direct_commands = {}
 
-            "rechts": "RECHTS",
-            "nach rechts": "RECHTS",
-            "geh nach rechts": "RECHTS",
-            "gehe nach rechts": "RECHTS",
+        for direction in self.directions:
 
-            "oben": "OBEN",
-            "nach oben": "OBEN",
-            "geh nach oben": "OBEN",
-            "gehe nach oben": "OBEN",
+            word = direction.lower()
 
-            "unten": "UNTEN",
-            "nach unten": "UNTEN",
-            "geh nach unten": "UNTEN",
-            "gehe nach unten": "UNTEN"
-        }
+            expressions = [
+                word,
+                f"nach {word}",
+                f"geh nach {word}",
+                f"gehe nach {word}",
+                f"geh einen schritt nach {word}",
+                f"gehe einen schritt nach {word}",
+                f"bewege dich nach {word}",
+                f"kannst du nach {word} gehen",
+                f"kannst du dich nach {word} bewegen",
+                f"ich möchte dass du nach {word} gehst"
+            ]
+
+            for expression in expressions:
+
+                direct_commands[expression] = direction
 
         if command in direct_commands:
 
             return direct_commands[command]
 
+        # Reject explicit negation and multiple directions
+        # before asking the LLM.
+
+        words = set(command.split())
+
+        if words.intersection({
+            "nicht", "kein", "keine", "keinen", "niemals"
+        }):
+
+            return "UNGUELTIG"
+
+        mentioned_directions = [
+            direction
+            for direction in self.directions
+            if direction.lower() in words
+        ]
+
+        if len(mentioned_directions) > 1:
+
+            return "UNGUELTIG"
+
         level = self.session.get_level()
 
         prompt = f"""
-Du interpretierst deutsche Roboterbefehle.
+        Du interpretierst deutsche Roboterbefehle
+        für ein virtuelles Labyrinth.
 
-Deutschniveau: {level}
+        Deutschniveau: {level}
 
-Der Student sagt:
-{answer}
+        Der Student sagt:
+        {answer}
 
-Erkenne genau eine Bewegungsrichtung.
+        Erkenne genau eine Bewegungsrichtung.
 
-Erlaubte Antworten:
+        Erlaubte Antworten:
 
-LINKS
-RECHTS
-OBEN
-UNTEN
-UNGUELTIG
+        LINKS
+        RECHTS
+        OBEN
+        UNTEN
+        UNGUELTIG
 
-Der Student kann mündlich antworten.
-Berücksichtige mögliche Fehler der
-automatischen Spracherkennung.
+        Akzeptiere höfliche Formulierungen
+        und einfache Imperative.
 
-Akzeptiere unterschiedliche höfliche
-Formulierungen und einfache Imperative.
+        Berücksichtige mögliche Fehler
+        der automatischen Spracherkennung.
 
-Wenn mehrere Richtungen genannt werden,
-mehrere Schritte verlangt werden,
-die Anweisung unklar ist,
-eine Bewegung verneint wird oder
-keine Bewegung verlangt wird,
-antworte UNGUELTIG.
+        Der Roboter darf sich nur einen Schritt
+        in genau eine Richtung bewegen.
 
-Antworte ausschließlich mit einem
-der erlaubten Wörter.
-"""
+        Antworte UNGUELTIG, wenn:
+
+        - Mehrere Richtungen genannt werden.
+        - Mehrere Schritte verlangt werden.
+        - Die Anweisung unklar ist.
+        - Eine Bewegung verneint wird.
+        - Keine Bewegung verlangt wird.
+
+        Antworte ausschließlich mit einem
+        der erlaubten Wörter.
+        """
 
         response = self.ai.ask(prompt)
 
@@ -287,6 +388,18 @@ der erlaubten Wörter.
                 f"Geh nach {path[0].lower()}."
             )
 
+        elif self.position == self.goal:
+
+            self.navel.speak(
+                "Wir haben das Ziel bereits erreicht!"
+            )
+
+        else:
+
+            self.navel.speak(
+                "Ich konnte keinen Weg zum Ziel finden."
+            )
+
     def play(self):
 
         if not self.session.is_logged_in():
@@ -314,13 +427,15 @@ der erlaubten Wörter.
 
         self.navel.speak(
             "Deine Aufgabe ist es, mich sicher "
+            "durch ein virtuelles Labyrinth "
             "zum Ziel zu führen."
         )
 
+        self.describe_goal()
+
         self.navel.speak(
-            "Das Ziel ist in Zeile eins, Spalte fünf. "
-            "Benutze deutsche Befehle. "
-            "Vermeide Hindernisse."
+            "Benutze deutsche Befehle "
+            "und vermeide Hindernisse."
         )
 
         if level in ["A1", "A2"]:
@@ -331,122 +446,141 @@ der erlaubten Wörter.
             )
 
         self.navel.speak(
-            "Sage Tipp, wenn du Hilfe brauchst. "
-            "Sage Position, wenn du wissen möchtest, "
-            "wo ich bin. "
-            "Sage Stopp, um das Spiel zu beenden."
+            "Du kannst mich jederzeit um einen Tipp bitten. "
+            "Du kannst mich fragen, wo ich bin "
+            "oder wo sich das Ziel befindet. "
+            "Du kannst die Mission jederzeit beenden."
         )
 
-        while True:
+        empty_attempts = 0
 
-            self.show_map()
+        try:
 
-            if self.position == self.goal:
+            while True:
 
-                self.navel.speak(
-                    f"Fantastisch, {name}! "
-                    "Wir haben unser Ziel erreicht. "
-                    f"Du hast {self.moves} Schritte gebraucht.",
-                    emotion="happy"
-                )
+                self.show_map()
 
-                break
-
-            self.describe_position()
-
-            self.navel.speak(
-                "Wohin soll ich gehen?"
-            )
-
-            self.navel.set_emotion("listening")
-
-            answer = self.listen()
-
-            if not answer:
-
-                self.navel.speak(
-                    "Bitte wiederhole deinen Befehl."
-                )
-
-                continue
-
-            command = answer.lower().strip(" .!?")
-
-            if command in [
-                "stopp",
-                "stop",
-                "exit",
-                "beenden",
-                "zurück"
-            ]:
-
-                self.navel.speak(
-                    "Die Mission wurde beendet."
-                )
-
-                break
-
-            if command in [
-                "tipp",
-                "hilfe",
-                "tipp bitte",
-                "hilfe bitte",
-                "einen tipp"
-            ]:
-
-                self.give_hint()
-
-                continue
-
-            if command in [
-                "position",
-                "wo bist du",
-                "wo sind wir",
-                "wiederholen"
-            ]:
-
-                # The next iteration describes
-                # the current position again.
-
-                continue
-
-            if command in [
-                "ziel",
-                "wo ist das ziel"
-            ]:
-
-                self.navel.speak(
-                    "Das Ziel ist in Zeile eins, "
-                    "Spalte fünf."
-                )
-
-                continue
-
-            try:
-
-                self.navel.set_emotion("thinking")
-
-                direction = self.interpret_command(answer)
-
-                if direction == "UNGUELTIG":
+                if self.position == self.goal:
 
                     self.navel.speak(
-                        "Ich habe deinen Befehl "
-                        "nicht verstanden. "
-                        "Bitte nenne eine Richtung."
+                        f"Fantastisch, {name}! "
+                        "Wir haben unser Ziel erreicht. "
+                        f"Du hast {self.moves} Schritte gebraucht.",
+                        emotion="happy"
                     )
 
-                    continue
+                    return
 
-                self.move(direction)
-
-            except Exception as error:
-
-                print("Robot Quest Fehler:", error)
+                self.describe_position()
 
                 self.navel.speak(
-                    "Ein technischer Fehler ist aufgetreten. "
-                    "Bitte versuche es erneut."
+                    "Wohin soll ich gehen?"
                 )
 
-        self.navel.set_emotion("neutral")
+                while True:
+
+                    self.set_emotion("listening")
+
+                    answer = self.listen()
+
+                    intent = self.recognize_intent(
+                        answer
+                    )
+
+                    print("Erkannte Absicht:", intent)
+
+                    if intent == "empty":
+
+                        empty_attempts += 1
+
+                        if empty_attempts >= 3:
+
+                            self.navel.speak(
+                                "Ich konnte dich leider "
+                                "nicht verstehen. "
+                                "Wir kehren zum Hauptmenü zurück."
+                            )
+
+                            return
+
+                        self.navel.speak(
+                            "Bitte wiederhole deinen Befehl."
+                        )
+
+                        continue
+
+                    empty_attempts = 0
+
+                    if intent == "stop":
+
+                        self.navel.speak(
+                            "Die Mission wurde beendet. "
+                            "Vielen Dank fürs Mitspielen!",
+                            emotion="happy"
+                        )
+
+                        return
+
+                    if intent == "hint":
+
+                        self.give_hint()
+
+                        continue
+
+                    if intent == "position":
+
+                        self.describe_position()
+
+                        continue
+
+                    if intent == "goal":
+
+                        self.describe_goal()
+
+                        continue
+
+                    if intent == "repeat":
+
+                        self.describe_position()
+
+                        self.navel.speak(
+                            "Wohin soll ich gehen?"
+                        )
+
+                        continue
+
+                    try:
+
+                        self.set_emotion("thinking")
+
+                        direction = self.interpret_command(
+                            answer
+                        )
+
+                        if direction == "UNGUELTIG":
+
+                            self.navel.speak(
+                                "Ich habe deinen Befehl "
+                                "nicht verstanden. "
+                                "Bitte nenne genau eine Richtung."
+                            )
+
+                            continue
+
+                        if self.move(direction):
+
+                            break
+
+                    except Exception as error:
+
+                        print("Robot Quest Fehler:", error)
+
+                        self.navel.speak(
+                            "Ein technischer Fehler "
+                            "ist aufgetreten. "
+                            "Bitte versuche es erneut."
+                        )
+
+        finally:
+
+            self.set_emotion("neutral")
