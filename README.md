@@ -1,4 +1,3 @@
-
 # Navel – Interactive German Learning Robot
 
 ## 1. Project Overview
@@ -29,7 +28,8 @@ Both environments share the same application and game logic.
 ## 3. Main Features
 
 - Student registration and login
-- Individual learning ID
+- Six-digit learning ID for new profiles, announced aloud during registration
+- Voice-based and keyboard-based login
 - Persistent student profiles
 - German language levels A1–C1
 - Adaptive learning
@@ -38,7 +38,9 @@ Both environments share the same application and game logic.
 - Personalized learning progress tracking
 - Voice interaction
 - Keyboard interaction
-- Speech recognition
+- Speech recognition using Groq Whisper Large V3
+- Short retry messages after silence instead of repeating entire instructions
+- Voice and keyboard mode switching during supported game interactions
 - Text-to-speech
 - Animated facial expressions
 - Camera-based object detection
@@ -56,7 +58,9 @@ Both environments share the same application and game logic.
 | SQLite | Student profiles and learning progress |
 | Pygame | Graphical robot simulation |
 | pyttsx3 | PC text-to-speech |
-| SpeechRecognition | Speech recognition |
+| SpeechRecognition | Speech capture and phrase detection |
+| Whisper Large V3 (Groq) | German speech transcription |
+| NumPy | PC audio energy and silence detection |
 | PyAudio | Microphone access |
 | OpenCV | Camera and image processing |
 | YOLO11n | Object detection |
@@ -68,6 +72,7 @@ Both environments share the same application and game logic.
     Navel_German_Learning/
     |
     |-- ai/
+    |   |-- intent_recognition.py
     |-- games/
     |   |-- escape_room.py
     |   |-- learning_game.py
@@ -210,6 +215,8 @@ Both commands start the PC simulation.
 - Groq API key
 - Compatible audio and image processing libraries
 
+Run the physical installation commands on the authorized Linux-based Navel environment, not on the Windows development PC.
+
 ### 8.1 Clone the Repository
 
 ```bash
@@ -268,7 +275,9 @@ Each student receives an individual learning ID.
 
 Returning students can log in using their existing learning ID.
 
-The learning ID must currently be entered using the keyboard.
+New profiles receive a six-digit numeric learning ID. Navel announces the digits individually and asks the student to confirm. Students should keep their ID for later sessions.
+
+In voice mode, returning students can say the six digits individually, for example: „eins, zwei, drei, vier, fünf, sechs“. In keyboard mode, enter `123456` (example only). The application normalizes recognized digits and asks for confirmation during voice login. Existing legacy IDs can still be entered using the keyboard. These changes require end-to-end testing.
 
 ### 9.3 Main Menu
 
@@ -295,7 +304,13 @@ Depending on the selected activity, users can interact using spoken answers, men
 - Tipp
 - Wiederholen
 
-Available commands depend on the individual game.
+Available commands depend on the individual game. Supported menu selections include numbers, activity names and natural German requests such as „Ich möchte Detektiv spielen.“
+
+### 9.5 Silence and Recovery
+
+The updated interaction logic is designed to keep the current question or mission active when no answer is recognized. Navel uses short retry messages such as „Bitte noch einmal.“ Full questions are repeated on explicit request. After repeated unsuccessful input, supported games offer retry, keyboard mode or stop commands. Continuous silence may keep the game waiting. Spoken recovery commands require a functioning microphone.
+
+Say „Tastaturmodus“ to switch to keyboard input where supported, or type „Sprachmodus“ to return to voice input. The main menu also offers mode switching.
 
 ## 10. Personalization and Adaptive Learning
 
@@ -345,7 +360,11 @@ python -m pip check
 ### Functional Testing Checklist
 
 - Student registration
-- Student login
+- Student login using spoken six-digit IDs and keyboard input
+- Spoken ID announcement and confirmation
+- Legacy ID login using keyboard input
+- Silence and repeated silence without unintended game progression
+- Explicit repetition and recovery commands
 - Language level persistence
 - Voice interaction
 - Keyboard interaction
@@ -360,7 +379,20 @@ python -m pip check
 - Student logout
 - Application termination
 
-The PC simulation is tested during development.
+The PC simulation has been used during development. Full regression testing of the latest spoken-ID and retry changes is pending.
+
+### Teammate Testing
+
+For an existing local clone, activate the virtual environment and run:
+
+```powershell
+git pull origin main
+python -m pip install -r requirements_pc.txt
+python -m compileall -q ai games learning robot vision app.py main.py main_pc.py main_navel.py
+python main_pc.py
+```
+
+Use your own local `.env` configuration. Test registration, login, silence handling, mode switching and all seven games. Report the game, input mode, steps to reproduce, expected and actual behavior, and terminal error if applicable. Do not share API keys or personal student data.
 
 Complete physical robot integration testing remains pending.
 
@@ -374,7 +406,7 @@ Camera images are processed locally.
 
 User-generated text, language levels and recognized object labels may be transmitted to the Groq API.
 
-Audio data may be transmitted to Google Speech Recognition for transcription.
+Recorded speech is transmitted to the Groq API for transcription using Whisper Large V3. SpeechRecognition and PyAudio support local audio capture; Google Speech Recognition is no longer the intended transcription service.
 
 The learning ID identifies a student profile but does not constitute secure authentication.
 
@@ -388,6 +420,8 @@ Appropriate consent and data protection procedures must be established before co
 - PC robot simulation
 - Voice and keyboard interaction
 - Centralized student management
+- Six-digit IDs and spoken registration/login flow
+- Updated speech capture and short retry handling
 - Adaptive learning
 - AI-powered language interaction
 - Camera-based object recognition
@@ -396,6 +430,10 @@ Appropriate consent and data protection procedures must be established before co
 - Linux installation script
 
 ### Pending Validation
+
+- Full PC regression testing of the latest changes
+- Spoken ID recognition and persistence
+- Silence handling and mode switching across all seven games
 
 - Physical Navel installation
 - Official SDK compatibility
@@ -415,7 +453,7 @@ AI-generated content and automated answer evaluation may contain errors.
 - Robot Charades
 - The Story That Changes
 - Extended learning progress tracking
-- Improved voice interaction
+- Further voice interaction improvements based on testing
 - Physical robot integration and validation
 - Usability evaluation
 - Educational effectiveness evaluation
