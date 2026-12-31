@@ -240,7 +240,7 @@ class DetectiveGame:
 
                     self.set_emotion("listening")
 
-                    answer = self.listen()
+                    answer = (self.listen() or "").strip()
 
                     intent = self.recognize_intent(
                         answer
@@ -248,27 +248,66 @@ class DetectiveGame:
 
                     print("Erkannte Absicht:", intent)
 
-                    if intent == "empty":
+                    # Handle silence without ending the game
+
+                    if not answer or intent == "empty":
 
                         empty_attempts += 1
 
                         if empty_attempts >= 3:
 
                             self.navel.speak(
-                                "Ich konnte dich leider "
-                                "nicht verstehen. "
-                                "Wir kehren zum Hauptmenü zurück."
+                                "Versuche es noch einmal. "
+                                "Du kannst Tastaturmodus "
+                                "oder Stopp sagen."
                             )
 
-                            return
+                            empty_attempts = 0
 
-                        self.navel.speak(
-                            "Kannst du das bitte wiederholen?"
-                        )
+                        else:
+
+                            self.navel.speak(
+                                "Bitte noch einmal."
+                            )
 
                         continue
 
                     empty_attempts = 0
+
+                    # Change input mode without losing progress
+
+                    command = IntentRecognition.normalize(
+                        answer
+                    )
+
+                    if command in [
+                        "tastatur",
+                        "tastaturmodus"
+                    ]:
+
+                        self.navel.set_input_mode(
+                            "keyboard"
+                        )
+
+                        self.navel.speak(
+                            "Der Tastaturmodus ist aktiviert."
+                        )
+
+                        continue
+
+                    if command == "sprachmodus":
+
+                        self.navel.set_input_mode(
+                            "voice"
+                        )
+
+                        self.navel.speak(
+                            "Der Sprachmodus ist aktiviert."
+                        )
+
+                        continue
+
+                    # Stop only when requested
 
                     if intent == "stop":
 
@@ -280,6 +319,8 @@ class DetectiveGame:
 
                         return
 
+                    # Repeat only when requested
+
                     if intent == "repeat":
 
                         self.navel.speak(
@@ -288,6 +329,8 @@ class DetectiveGame:
 
                         continue
 
+                    # Give a hint
+
                     if intent == "hint":
 
                         user_message = (
@@ -295,6 +338,8 @@ class DetectiveGame:
                             "zum aktuellen Fall, ohne die "
                             "Lösung zu verraten."
                         )
+
+                    # Summarize discovered clues
 
                     elif intent == "summary":
 
@@ -308,6 +353,8 @@ class DetectiveGame:
                     else:
 
                         user_message = answer
+
+                    # Send only valid input to the AI
 
                     self.history.append({
                         "role": "user",

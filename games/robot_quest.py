@@ -481,35 +481,46 @@ class RobotQuest:
 
                     self.set_emotion("listening")
 
-                    answer = self.listen()
+                    answer = (self.listen() or "").strip()
 
-                    intent = self.recognize_intent(
-                        answer
-                    )
+                    intent = self.recognize_intent(answer)
 
                     print("Erkannte Absicht:", intent)
 
-                    if intent == "empty":
+                    if not answer or intent == "empty":
 
                         empty_attempts += 1
 
                         if empty_attempts >= 3:
 
                             self.navel.speak(
-                                "Ich konnte dich leider "
-                                "nicht verstehen. "
-                                "Wir kehren zum Hauptmenü zurück."
+                                "Versuche es noch einmal. "
+                                "Du kannst Tastaturmodus oder Stopp sagen."
                             )
 
-                            return
+                            empty_attempts = 0
 
-                        self.navel.speak(
-                            "Bitte wiederhole deinen Befehl."
-                        )
+                        else:
+
+                            self.navel.speak("Bitte noch einmal.")
 
                         continue
 
                     empty_attempts = 0
+
+                    command = IntentRecognition.normalize(answer)
+
+                    if command in ["tastatur", "tastaturmodus"]:
+
+                        self.navel.set_input_mode("keyboard")
+                        self.navel.speak("Der Tastaturmodus ist aktiviert.")
+                        continue
+
+                    if command == "sprachmodus":
+
+                        self.navel.set_input_mode("voice")
+                        self.navel.speak("Der Sprachmodus ist aktiviert.")
+                        continue
 
                     if intent == "stop":
 

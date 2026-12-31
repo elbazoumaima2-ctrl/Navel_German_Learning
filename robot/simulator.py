@@ -20,10 +20,15 @@ class NavelSimulator:
         self.microphone_index = 1
         self.max_attempts = 3
 
-        self.recording_duration = 5
         self.silence_threshold = 100
 
+        self.listen_timeout = 5
+        self.phrase_time_limit = 20
+
         self.recognizer = sr.Recognizer()
+
+        self.recognizer.pause_threshold = 1.2
+        self.recognizer.dynamic_energy_threshold = True
 
         self.client = OpenAI(
             api_key=os.getenv("GROQ_API_KEY"),
@@ -106,7 +111,7 @@ class NavelSimulator:
 
             try:
 
-                time.sleep(0.8)
+                time.sleep(0.3)
 
                 with sr.Microphone(
                     device_index=self.microphone_index
@@ -117,9 +122,10 @@ class NavelSimulator:
                     print("\nNavel hört zu ...")
                     print("Bitte jetzt sprechen!", flush=True)
 
-                    audio = self.recognizer.record(
+                    audio = self.recognizer.listen(
                         source,
-                        duration=self.recording_duration
+                        timeout=self.listen_timeout,
+                        phrase_time_limit=self.phrase_time_limit
                     )
 
                 self.set_emotion("thinking")
@@ -141,9 +147,9 @@ class NavelSimulator:
                     print("Keine Sprache erkannt.")
 
                     if attempt < self.max_attempts - 1:
+
                         self.speak(
-                            "Ich habe dich nicht gehört. "
-                            "Versuche es bitte noch einmal."
+                            "Ich habe dich nicht gehört."
                         )
 
                     continue
@@ -169,8 +175,19 @@ class NavelSimulator:
 
                 if attempt < self.max_attempts - 1:
 
+                    self.speak("Bitte noch einmal.")
+
+            except sr.WaitTimeoutError:
+
+                print(
+                    f"Keine Sprache erkannt. "
+                    f"Versuch {attempt + 1}/{self.max_attempts}"
+                )
+
+                if attempt < self.max_attempts - 1:
+
                     self.speak(
-                        "Kannst du das bitte wiederholen?"
+                        "Ich habe dich nicht gehört."
                     )
 
             except Exception as error:
@@ -181,8 +198,7 @@ class NavelSimulator:
                 )
 
                 self.speak(
-                    "Bei der Spracherkennung ist "
-                    "ein Fehler aufgetreten."
+                    "Es gibt ein technisches Problem."
                 )
 
                 return ""
@@ -191,9 +207,6 @@ class NavelSimulator:
 
                 self.set_emotion("neutral")
 
-        self.speak(
-            "Leider konnte ich deine Antwort "
-            "nicht erkennen."
-        )
+        print("Maximale Anzahl der Versuche erreicht.")
 
         return ""

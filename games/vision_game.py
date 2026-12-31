@@ -56,35 +56,54 @@ class VisionGame:
 
         return "answer"
 
-    def wait_until_ready(self):
+    def listen_with_retry(self):
 
         empty_attempts = 0
 
         while True:
 
-            answer = self.listen()
-
+            self.set_emotion("listening")
+            answer = (self.listen() or "").strip()
             intent = self.recognize_intent(answer)
 
-            if intent == "stop":
-
-                return False
-
-            if intent == "empty":
+            if not answer or intent == "empty":
 
                 empty_attempts += 1
 
                 if empty_attempts >= 3:
-
-                    return False
-
-                self.navel.speak(
-                    "Ich habe dich nicht verstanden."
-                )
+                    self.navel.speak(
+                        "Versuche es noch einmal. Du kannst "
+                        "Tastaturmodus oder Stopp sagen."
+                    )
+                    empty_attempts = 0
+                else:
+                    self.navel.speak("Bitte noch einmal.")
 
                 continue
 
             empty_attempts = 0
+            command = IntentRecognition.normalize(answer)
+
+            if command in ["tastatur", "tastaturmodus"]:
+                self.navel.set_input_mode("keyboard")
+                self.navel.speak("Der Tastaturmodus ist aktiviert.")
+                continue
+
+            if command == "sprachmodus":
+                self.navel.set_input_mode("voice")
+                self.navel.speak("Der Sprachmodus ist aktiviert.")
+                continue
+
+            return answer, intent
+
+    def wait_until_ready(self):
+
+        while True:
+
+            answer, intent = self.listen_with_retry()
+
+            if intent == "stop":
+                return False
 
             normalized = IntentRecognition.normalize(answer)
 
@@ -446,41 +465,9 @@ class VisionGame:
 
                     self.navel.speak(message)
 
-                    empty_attempts = 0
+                    answer, intent = self.listen_with_retry()
 
-                    while True:
-
-                        self.set_emotion("listening")
-
-                        answer = self.listen()
-
-                        intent = self.recognize_intent(
-                            answer
-                        )
-
-                        print("Erkannte Absicht:", intent)
-
-                        if intent == "empty":
-
-                            empty_attempts += 1
-
-                            if empty_attempts >= 3:
-
-                                self.navel.speak(
-                                    "Ich konnte dich leider "
-                                    "nicht verstehen. "
-                                    "Wir kehren zum Hauptmenü zurück."
-                                )
-
-                                return
-
-                            self.navel.speak(
-                                "Kannst du das bitte wiederholen?"
-                            )
-
-                            continue
-
-                        break
+                    print("Erkannte Absicht:", intent)
 
                     if intent == "stop":
 

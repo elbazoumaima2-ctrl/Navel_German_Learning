@@ -1,6 +1,6 @@
 
 import sqlite3
-import uuid
+import secrets
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,6 +38,10 @@ class StudentProfile:
                     )
                 """)
 
+    def generate_student_id(self):
+
+        return str(100000 + secrets.randbelow(900000))
+
     def create_profile(self, name, level="B1"):
 
         name = name.strip()
@@ -49,17 +53,28 @@ class StudentProfile:
         if level not in self.VALID_LEVELS:
             raise ValueError("Ungültiges Sprachniveau.")
 
-        student_id = uuid.uuid4().hex[:12]
-
         with closing(sqlite3.connect(self.db_path)) as conn:
 
             with conn:
 
-                conn.execute("""
-                    INSERT INTO student_profiles
-                    (student_id, name, level)
-                    VALUES (?, ?, ?)
-                """, (student_id, name, level))
+                for _ in range(100):
+
+                    student_id = self.generate_student_id()
+
+                    result = conn.execute("""
+                        INSERT INTO student_profiles
+                        (student_id, name, level)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(student_id) DO NOTHING
+                    """, (student_id, name, level))
+
+                    if result.rowcount == 1:
+                        break
+
+                else:
+                    raise RuntimeError(
+                        "Keine freie Lern-ID konnte erstellt werden."
+                    )
 
         return self.get_profile(student_id)
 
@@ -124,10 +139,24 @@ if __name__ == "__main__":
         )
 
         print("Student A:")
-        print(student_a["name"], student_a["level"])
+        print("ID:", student_a["student_id"])
+        print("Name:", student_a["name"])
+        print("Level:", student_a["level"])
 
         print("\nStudent B:")
-        print(student_b["name"], student_b["level"])
+        print("ID:", student_b["student_id"])
+        print("Name:", student_b["name"])
+        print("Level:", student_b["level"])
+
+        # Verify the numerical IDs
+
+        assert len(student_a["student_id"]) == 6
+        assert student_a["student_id"].isdigit()
+
+        assert len(student_b["student_id"]) == 6
+        assert student_b["student_id"].isdigit()
+
+        assert student_a["student_id"] != student_b["student_id"]
 
         # Update Student A's level
 

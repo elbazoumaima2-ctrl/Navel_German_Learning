@@ -1,4 +1,5 @@
 from learning.session import StudentSession
+from ai.intent_recognition import IntentRecognition
 
 import re
 import json
@@ -127,111 +128,149 @@ def normalize_level(text):
     return level.upper()
 
 
-def identify_student(navel, session, stop_event, physical=False):
+def confirmation(text):
+    value = command_text(text)
+    if re.match(r"^(nein|no|n)( |$)", value):
+        return False
+    if re.search(r"\b(nicht|kein\w*|falsch|nein)\b", value):
+        return None
+    if re.match(r"^(ja|yes|j|genau|richtig|stimmt)( |$)", value):
+        return True
+    return None
 
+
+def listen_with_retry(navel, stop_event, prompt, instructions):
+    """Keep the current dialogue turn until input or cancellation."""
     while not stop_event.is_set():
+        answer = (navel.get_input(prompt) or "").strip()
+        if stop_event.is_set():
+            return None
+        if not answer:
+            if navel.get_input_mode() == "voice":
+                navel.speak("Versuche es noch einmal, sage Tastaturmodus oder Stopp.")
+            continue
+        intent = IntentRecognition.recognize(answer, allowed=["repeat", "stop"])
+        if intent == "stop":
+            return None
+        if intent == "repeat":
+            navel.speak(instructions)
+            continue
+        if command_text(answer) in {"tastatur", "tastaturmodus"}:
+            navel.set_input_mode("keyboard")
+            navel.speak("Der Tastaturmodus ist aktiviert.")
+            continue
+        return answer
+    return None
 
-        navel.speak("Bist du bereits registriert?")
 
-        answer = normalize_text(
-            navel.get_input("Registriert? (Ja/Nein): ")
-        )
+def read_student_id(navel, stop_event):
+    instructions = "Bitte sage deine Lern-ID, Ziffer für Ziffer."
+    navel.speak(instructions if navel.get_input_mode() == "voice" else "Bitte gib deine Lern-ID ein.")
+    while not stop_event.is_set():
+        raw = listen_with_retry(navel, stop_event, "Lern-ID: ", instructions)
+        if raw is None:
+            return None
+        student_id = IntentRecognition.normalize_student_id(raw)
+        if student_id is None:
+            navel.speak("Ungültige Lern-ID. Bitte noch einmal.")
+            continue
+        if navel.get_input_mode() == "keyboard":
+            return student_id
+        if len(student_id) != 6:
+            navel.speak("Bitte benutze für deine alte Lern-ID die Tastatur.")
+            continue
+        spoken = IntentRecognition.format_student_id_for_speech(student_id)
+        question = f"Ich habe {spoken} verstanden. Ist das richtig?"
+        navel.speak(question)
+        while not stop_event.is_set():
+            answer = listen_with_retry(navel, stop_event, "ID richtig? (Ja/Nein): ", question)
+            if answer is None:
+                return None
+            confirmed = confirmation(answer)
+            if confirmed is True:
+                return student_id
+            if confirmed is False:
+                navel.speak("Bitte sage deine Lern-ID noch einmal.")
+                break
+            navel.speak("Bitte antworte mit Ja oder Nein.")
+    return None
 
-        if answer in ["ja", "j", "yes"] or (answer.startswith("ja,") and not re.search(r"\b(nicht|nein|kein\w*)\b", answer)):
 
-            navel.speak(
-                "Bitte gib deine Lern-ID über die Tastatur ein."
-            )
-
-            student_id = input("Lern-ID: ").strip()
-
-            student = session.login(student_id)
-
-            if student:
-
-                navel.speak(
-                    f"Willkommen zurück, {student['name']}! "
-                    f"Dein Deutschniveau ist {student['level']}.",
-                    emotion="happy"
-                )
-
-                return True
-
-            navel.speak(
-                "Deine Lern-ID wurde nicht gefunden."
-            )
-
-        elif answer in ["nein", "n", "no"] or answer.startswith("nein,"):
-
-            navel.speak("Wie heißt du?")
-
-            name = navel.get_input("Dein Name: ")
-
-            if not name:
-                continue
-
-            navel.speak(
-                "Was ist dein Deutschniveau? "
-                "A eins, A zwei, B eins, B zwei oder C eins?"
-            )
-
-            print("A1 | A2 | B1 | B2 | C1")
-
-            while not stop_event.is_set():
-
-                level = normalize_level(
-                    navel.get_input("Niveau: ")
-                )
-
-                if level in [
-                    "A1", "A2", "B1", "B2", "C1"
-                ]:
-                    break
-
-                if level in [
-                    "STOPP", "STOP", "BEENDEN"
-                ]:
-                    return False
-
-                navel.speak(
-                    "Bitte wähle ein gültiges Niveau."
-                )
-
-            if stop_event.is_set():
-                return False
-
-            student = session.register(name, level)
-
-            print("\nRegistrierung erfolgreich!")
-            print("Name:", student["name"])
-            print("Niveau:", student["level"])
-            print("Lern-ID:", student["student_id"])
-
-            navel.speak(
-                f"Willkommen, {name}! "
-                "Deine Lern-ID steht auf dem Bildschirm. "
-                "Bitte speichere sie.",
-                emotion="happy"
-            )
-
-            return True
-
-        elif answer in [
-            "stopp", "stop", "exit", "beenden"
-        ]:
-
+def announce_student_id(navel, student_id, stop_event):
+    spoken = IntentRecognition.format_student_id_for_speech(student_id)
+    question = f"Deine persönliche Lern-ID lautet: {spoken}. Bitte merke dir diese Nummer. Hast du sie verstanden?"
+    navel.speak(question)
+    while not stop_event.is_set():
+        answer = listen_with_retry(navel, stop_event, "ID verstanden? (Ja/Nein): ", question)
+        if answer is None:
             return False
-
+        confirmed = confirmation(answer)
+        if confirmed is True:
+            return True
+        if confirmed is False:
+            navel.speak(question)
         else:
-
-            navel.speak(
-                "Bitte antworte mit Ja oder Nein."
-            )
-
+            navel.speak("Bitte antworte mit Ja oder Nein.")
     return False
 
 
-def select_input_mode(navel):
+def identify_student(navel, session, stop_event, physical=False):
+    question = "Bist du bereits registriert?"
+    navel.speak(question)
+    while not stop_event.is_set():
+        answer = listen_with_retry(navel, stop_event, "Registriert? (Ja/Nein): ", question)
+        if answer is None:
+            return False
+        registered = confirmation(answer)
+        if command_text(answer) in {"ich bin nicht registriert", "ich bin noch nicht registriert"}:
+            registered = False
+        if registered is True:
+            while not stop_event.is_set():
+                student_id = read_student_id(navel, stop_event)
+                if student_id is None:
+                    return False
+                student = session.login(student_id)
+                if student:
+                    navel.speak(f"Willkommen zurück, {student['name']}! Dein Deutschniveau ist {student['level']}.", emotion="happy")
+                    return True
+                navel.speak("Deine Lern-ID wurde nicht gefunden.")
+                break
+            navel.speak(question)
+        elif registered is False:
+            name_question = "Wie heißt du?"
+            navel.speak(name_question)
+            name = listen_with_retry(navel, stop_event, "Dein Name: ", name_question)
+            if name is None:
+                return False
+            level_question = "Was ist dein Deutschniveau? A eins, A zwei, B eins, B zwei oder C eins?"
+            navel.speak(level_question)
+            print("A1 | A2 | B1 | B2 | C1")
+            while not stop_event.is_set():
+                answer = listen_with_retry(navel, stop_event, "Niveau: ", level_question)
+                if answer is None:
+                    return False
+                level = normalize_level(answer)
+                if level in ["A1", "A2", "B1", "B2", "C1"]:
+                    break
+                navel.speak("Bitte wähle ein gültiges Niveau.")
+            if stop_event.is_set():
+                return False
+            student = session.register(name, level)
+            print("Registrierung erfolgreich!")
+            print("Name:", student["name"])
+            print("Niveau:", student["level"])
+            print("Lern-ID:", student["student_id"])
+            navel.speak(f"Willkommen, {name}!", emotion="happy")
+            if not announce_student_id(navel, student["student_id"], stop_event):
+                session.logout()
+                return False
+            return True
+        else:
+            navel.speak("Bitte antworte mit Ja oder Nein.")
+    return False
+
+
+def select_input_mode(navel, stop_event):
 
     print("\n" + "=" * 45)
     print("INTERAKTIONSMODUS")
@@ -247,11 +286,12 @@ def select_input_mode(navel):
         "oder zwei für Tastaturmodus."
     )
 
-    while True:
+    while not stop_event.is_set():
 
-        choice = normalize_text(
-            navel.get_input("Deine Auswahl: ")
-        )
+        choice = normalize_text(navel.get_input("Deine Auswahl: ") or "")
+        if not choice:
+            navel.speak("Bitte versuche es noch einmal.")
+            continue
 
         if choice in [
             "1", "eins", "sprachmodus",
@@ -292,6 +332,8 @@ def select_input_mode(navel):
                 "Bitte wähle eins oder zwei."
             )
 
+    return False
+
 
 def robot_loop(navel, stop_event, physical=False):
 
@@ -315,7 +357,7 @@ def robot_loop(navel, stop_event, physical=False):
         emotion="happy"
     )
 
-    if not select_input_mode(navel):
+    if not select_input_mode(navel, stop_event):
 
         stop_event.set()
         return
@@ -363,9 +405,7 @@ def robot_loop(navel, stop_event, physical=False):
             "was möchtest du heute lernen?"
         )
 
-        if navel.get_input_mode() == "voice":
-
-            navel.speak(
+        menu_instructions = (
                 "Eins für Escape Room, "
                 "zwei für Deutschtraining, "
                 "drei für Mission Alltag, "
@@ -378,13 +418,18 @@ def robot_loop(navel, stop_event, physical=False):
                 "oder zehn, um den Eingabemodus "
                 "zu wechseln."
             )
+        if navel.get_input_mode() == "voice":
+            navel.speak(menu_instructions)
 
-        choice = normalize_text(
-            navel.get_input("Deine Auswahl: ")
-        )
-
-        choice = resolve_menu_intent(choice)
-
+        while not stop_event.is_set():
+            raw = listen_with_retry(navel, stop_event, "Deine Auswahl: ", menu_instructions)
+            if raw is None:
+                choice = "9"
+                break
+            choice = resolve_menu_intent(normalize_text(raw))
+            if choice is not None:
+                break
+            navel.speak("Bitte nenne eine Zahl oder ein Spiel.")
         if stop_event.is_set():
             break
 
@@ -457,7 +502,7 @@ def robot_loop(navel, stop_event, physical=False):
 
             elif choice == "10":
 
-                if not select_input_mode(navel):
+                if not select_input_mode(navel, stop_event):
                     break
 
             elif choice == "voice":

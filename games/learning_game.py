@@ -95,7 +95,67 @@ class LearningGame:
 
                 while True:
 
-                    answer = self.listen()
+                    answer = (self.listen() or "").strip()
+
+                    # Handle silence without ending the exercise
+
+                    if not answer:
+
+                        empty_attempts += 1
+
+                        if empty_attempts >= 3:
+
+                            self.navel.speak(
+                                "Du kannst es noch einmal versuchen, "
+                                "Tastaturmodus oder Stopp sagen."
+                            )
+
+                            empty_attempts = 0
+
+                        else:
+
+                            self.navel.speak(
+                                "Bitte noch einmal."
+                            )
+
+                        continue
+
+                    empty_attempts = 0
+
+                    # Change input mode without losing the exercise
+
+                    command = IntentRecognition.normalize(
+                        answer
+                    )
+
+                    if command in [
+                        "tastatur",
+                        "tastaturmodus"
+                    ]:
+
+                        self.navel.set_input_mode(
+                            "keyboard"
+                        )
+
+                        self.navel.speak(
+                            "Der Tastaturmodus ist aktiviert."
+                        )
+
+                        continue
+
+                    if command in [
+                        "sprachmodus"
+                    ]:
+
+                        self.navel.set_input_mode(
+                            "voice"
+                        )
+
+                        self.navel.speak(
+                            "Der Sprachmodus ist aktiviert."
+                        )
+
+                        continue
 
                     intent = IntentRecognition.recognize(
                         answer,
@@ -109,32 +169,25 @@ class LearningGame:
 
                     print("Erkannte Absicht:", intent)
 
+                    # Ignore empty recognition results
+
                     if intent == "empty":
 
-                        empty_attempts += 1
-
-                        if empty_attempts >= 3:
-
-                            self.navel.speak(
-                                "Ich konnte dich leider nicht verstehen. "
-                                "Dein bisheriger Fortschritt bleibt gespeichert."
-                            )
-
-                            return
-
                         self.navel.speak(
-                            "Kannst du das bitte wiederholen?"
+                            "Bitte noch einmal."
                         )
 
                         continue
 
-                    empty_attempts = 0
+                    # Repeat only when requested
 
                     if intent == "repeat":
 
                         self.navel.speak(question)
 
                         continue
+
+                    # Give a hint without changing the question
 
                     if intent == "hint":
 
@@ -173,6 +226,8 @@ class LearningGame:
 
                     break
 
+                # End training only when requested
+
                 if intent == "stop":
 
                     self.navel.speak(
@@ -180,6 +235,8 @@ class LearningGame:
                     )
 
                     break
+
+                # Skip without counting an incorrect answer
 
                 if intent == "continue":
 
@@ -189,6 +246,8 @@ class LearningGame:
                     )
 
                     continue
+
+                # Evaluate only actual student answers
 
                 self.navel.set_emotion("thinking")
 

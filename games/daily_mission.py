@@ -225,58 +225,48 @@ class DailyMission:
 
                     self.set_emotion("listening")
 
-                    answer = self.listen()
+                    answer = (self.listen() or "").strip()
 
                     intent = IntentRecognition.recognize(
                         answer,
-                        allowed=[
-                            "hint",
-                            "repeat",
-                            "stop",
-                            "continue"
-                        ]
+                        allowed=["hint", "repeat", "stop", "continue"]
                     )
 
-                    # Preserve expected exercise answers,
-                    # even if they resemble game commands.
-
-                    if answer:
-
-                        normalized = IntentRecognition.normalize(
-                            answer
-                        )
-
-                        expected_answers = [
-                            IntentRecognition.normalize(expected)
-                            for expected in mission["answers"]
-                        ]
-
-                        if normalized in expected_answers:
-
-                            intent = "answer"
-
-                    print("Erkannte Absicht:", intent)
-
-                    if intent == "empty":
-
+                    if not answer or intent == "empty":
                         empty_attempts += 1
 
                         if empty_attempts >= 3:
-
                             self.navel.speak(
-                                "Ich konnte dich leider nicht verstehen. "
-                                "Wir kehren zum Hauptmenü zurück."
+                                "Versuche es noch einmal. "
+                                "Du kannst Tastaturmodus oder Stopp sagen."
                             )
-
-                            return
-
-                        self.navel.speak(
-                            "Kannst du das bitte wiederholen?"
-                        )
+                            empty_attempts = 0
+                        else:
+                            self.navel.speak("Bitte noch einmal.")
 
                         continue
 
                     empty_attempts = 0
+                    normalized = IntentRecognition.normalize(answer)
+
+                    # Preserve expected answers before handling commands.
+                    expected_answers = [
+                        IntentRecognition.normalize(expected)
+                        for expected in mission["answers"]
+                    ]
+
+                    if normalized in expected_answers:
+                        intent = "answer"
+                    elif normalized in {"tastatur", "tastaturmodus"}:
+                        self.navel.set_input_mode("keyboard")
+                        self.navel.speak("Der Tastaturmodus ist aktiviert.")
+                        continue
+                    elif normalized == "sprachmodus":
+                        self.navel.set_input_mode("voice")
+                        self.navel.speak("Der Sprachmodus ist aktiviert.")
+                        continue
+
+                    print("Erkannte Absicht:", intent)
 
                     if intent == "hint":
 

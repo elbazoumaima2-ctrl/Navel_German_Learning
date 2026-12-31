@@ -7,9 +7,7 @@ class PhysicalRobot(RobotInterface):
     def __init__(self, robot):
 
         self.robot = robot
-
         self.microphone = NavelMicrophone()
-
         self.input_mode = "voice"
 
     # ----------------------------------------
